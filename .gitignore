@@ -1,6 +1,7 @@
 # Deyli: one ignore file for every target in README.md (web, desktop, iOS, Android).
 
 # ---------- Node.js / Next.js (web, desktop host, guest pages) ----------
+node_modules
 node_modules/
 .next/
 # Alternate build dirs via DEYLI_DIST_DIR

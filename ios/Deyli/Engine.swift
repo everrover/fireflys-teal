@@ -131,7 +131,7 @@ final class AppModel: ObservableObject {
             history = Self.load("history.json") ?? []
             expirePartials()
             if localNetworkExplained { startNetworking() }
-        } catch { startupError = error.localizedDescription }
+        } catch { startupError = error.localizedDescription; NSLog("fileER could not start: %@", startupError) }
     }
 
     func confirmLocalNetwork() {

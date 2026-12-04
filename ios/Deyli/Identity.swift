@@ -16,6 +16,16 @@ struct DeviceIdentity {
     private static let keyTag = Data("local.deyli.identity.key".utf8)
     private static let certLabel = "Deyli device certificate"
 
+    /// Mac build: an ad-hoc signed Mac Catalyst app has no keychain-access-groups entitlement, so the data protection
+    /// keychain answers errSecMissingEntitlement (-34018). Use the login keychain there; iPhone and iPad are unchanged.
+    private static func query(_ items: [CFString: Any]) -> CFDictionary {
+        var items = items
+        #if targetEnvironment(macCatalyst)
+        items[kSecUseDataProtectionKeychain] = false
+        #endif
+        return items as CFDictionary
+    }
+
     static func load() throws -> DeviceIdentity {
         let defaults = UserDefaults.standard
         var id = defaults.string(forKey: "deyli-device-id") ?? ""
@@ -37,18 +47,20 @@ struct DeviceIdentity {
     private static func loadOrCreateCertificate() throws -> (SecCertificate, SecIdentity) {
         if let existing = findIdentity() { return existing }
         // Remove any half-created leftovers before making a new key and certificate.
-        SecItemDelete([kSecClass: kSecClassKey, kSecAttrApplicationTag: keyTag] as CFDictionary)
-        SecItemDelete([kSecClass: kSecClassCertificate, kSecAttrLabel: certLabel] as CFDictionary)
+        SecItemDelete(query([kSecClass: kSecClassKey, kSecAttrApplicationTag: keyTag]))
+        SecItemDelete(query([kSecClass: kSecClassCertificate, kSecAttrLabel: certLabel]))
         var error: Unmanaged<CFError>?
-        let attributes: [CFString: Any] = [
-            kSecAttrKeyType: kSecAttrKeyTypeECSECPrimeRandom, kSecAttrKeySizeInBits: 256,
-            kSecPrivateKeyAttrs: [kSecAttrIsPermanent: true, kSecAttrApplicationTag: keyTag, kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly],
-        ]
-        guard let privateKey = SecKeyCreateRandomKey(attributes as CFDictionary, &error), let publicKey = SecKeyCopyPublicKey(privateKey),
+        #if targetEnvironment(macCatalyst)
+        let privateAttributes: [CFString: Any] = [kSecAttrIsPermanent: true, kSecAttrApplicationTag: keyTag, kSecAttrLabel: "fileER device key"]
+        #else
+        let privateAttributes: [CFString: Any] = [kSecAttrIsPermanent: true, kSecAttrApplicationTag: keyTag, kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
+        #endif
+        let attributes = query([kSecAttrKeyType: kSecAttrKeyTypeECSECPrimeRandom, kSecAttrKeySizeInBits: 256, kSecPrivateKeyAttrs: privateAttributes])
+        guard let privateKey = SecKeyCreateRandomKey(attributes, &error), let publicKey = SecKeyCopyPublicKey(privateKey),
               let publicBytes = SecKeyCopyExternalRepresentation(publicKey, &error) as Data? else { throw error!.takeRetainedValue() as Error }
         let der = try CertificateBuilder.selfSigned(commonName: "deyli", publicKeyX963: publicBytes, privateKey: privateKey)
         guard let certificate = SecCertificateCreateWithData(nil, der as CFData) else { throw DeyliError.message("Could not create the device certificate.") }
-        let status = SecItemAdd([kSecClass: kSecClassCertificate, kSecValueRef: certificate, kSecAttrLabel: certLabel] as CFDictionary, nil)
+        let status = SecItemAdd(query([kSecClass: kSecClassCertificate, kSecValueRef: certificate, kSecAttrLabel: certLabel]), nil)
         guard status == errSecSuccess || status == errSecDuplicateItem else { throw DeyliError.message("Keychain error \(status) while saving the certificate.") }
         guard let found = findIdentity() else { throw DeyliError.message("The keychain did not pair the key with its certificate.") }
         return found
@@ -56,11 +68,11 @@ struct DeviceIdentity {
 
     private static func findIdentity() -> (SecCertificate, SecIdentity)? {
         var certResult: CFTypeRef?
-        guard SecItemCopyMatching([kSecClass: kSecClassCertificate, kSecAttrLabel: certLabel, kSecReturnRef: true] as CFDictionary, &certResult) == errSecSuccess,
+        guard SecItemCopyMatching(query([kSecClass: kSecClassCertificate, kSecAttrLabel: certLabel, kSecReturnRef: true]), &certResult) == errSecSuccess,
               let certRef = certResult else { return nil }
         let certificate = certRef as! SecCertificate, der = SecCertificateCopyData(certificate) as Data
         var result: CFTypeRef?
-        guard SecItemCopyMatching([kSecClass: kSecClassIdentity, kSecReturnRef: true, kSecMatchLimit: kSecMatchLimitAll] as CFDictionary, &result) == errSecSuccess,
+        guard SecItemCopyMatching(query([kSecClass: kSecClassIdentity, kSecReturnRef: true, kSecMatchLimit: kSecMatchLimitAll]), &result) == errSecSuccess,
               let identities = result as? [SecIdentity] else { return nil }
         for identity in identities {
             var cert: SecCertificate?

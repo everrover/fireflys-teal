@@ -49,7 +49,7 @@
 		8BD6C673ABA1AB9957BCA5E8 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		9C9407293E47C0C2F79E09C4 /* Identity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Identity.swift; sourceTree = "<group>"; };
 		A532D11DA2E22D284D62726C /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
-		B20AC51F0CD69D095212D606 /* Deyli.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Deyli.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B20AC51F0CD69D095212D606 /* Deyli.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Deyli.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B803AB252C1116E7A2CCDA42 /* DeyliTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = DeyliTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		BA7EDD8F9E0AC233A910E24C /* vectors.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = vectors.json; sourceTree = "<group>"; };
 		CCA6FE64ECB86949013FB185 /* DeyliApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeyliApp.swift; sourceTree = "<group>"; };
@@ -429,6 +429,7 @@
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
 				DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER = NO;
+				DEVELOPMENT_TEAM = RSKJBC62KP;
 				INFOPLIST_FILE = Deyli/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -450,6 +451,7 @@
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
 				DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER = NO;
+				DEVELOPMENT_TEAM = RSKJBC62KP;
 				INFOPLIST_FILE = Deyli/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
