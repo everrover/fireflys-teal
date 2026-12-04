@@ -1,0 +1,7 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "deyli", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev"], "port": 3003 },
+    { "name": "deyli-b", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev:b"], "port": 3004 }
+  ]
+}

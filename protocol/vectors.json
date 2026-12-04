@@ -1,0 +1,94 @@
+{
+  "chunkSize": 8388608,
+  "code": [
+    {
+      "senderSecret": "0000000000000000000000000000000000000000000000000000000000000000",
+      "receiverSecret": "1111111111111111111111111111111111111111111111111111111111111111",
+      "senderFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "receiverFingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "commitment": "92bfe2f39037df8e648ccbf44774f21e479a12c170107847d26df71c04246467",
+      "code": "1450"
+    },
+    {
+      "senderSecret": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "receiverSecret": "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+      "senderFingerprint": "1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f",
+      "receiverFingerprint": "2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e",
+      "commitment": "353cd89d4bcd978c05fb8ab8bc7589109ad72e5e564978985f1a8242f5d8a81a",
+      "code": "0273"
+    },
+    {
+      "senderSecret": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "receiverSecret": "0000000000000000000000000000000000000000000000000000000000000000",
+      "senderFingerprint": "0000000000000000000000000000000000000000000000000000000000000000",
+      "receiverFingerprint": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "commitment": "faf161c2704f8da299a8ad5d6610416cd01cb99d3a2adee2979113f1aac1cad1",
+      "code": "5860"
+    }
+  ],
+  "paths": [
+    {
+      "input": "photos/2024/beach.jpg",
+      "segments": [
+        "photos",
+        "2024",
+        "beach.jpg"
+      ]
+    },
+    {
+      "input": "../../etc/passwd",
+      "segments": [
+        "etc",
+        "passwd"
+      ]
+    },
+    {
+      "input": "C:\\Windows\\win.ini",
+      "segments": [
+        "C",
+        "Windows",
+        "win.ini"
+      ]
+    },
+    {
+      "input": "/abs/path/a.txt",
+      "segments": [
+        "abs",
+        "path",
+        "a.txt"
+      ]
+    },
+    {
+      "input": "a/./b/../c.txt",
+      "segments": [
+        "a",
+        "b",
+        "c.txt"
+      ]
+    },
+    {
+      "input": "con.txt",
+      "segments": [
+        "_con.txt"
+      ]
+    },
+    {
+      "input": "trail. ",
+      "segments": [
+        "trail"
+      ]
+    },
+    {
+      "input": "we<ird>:na|me?.txt",
+      "segments": [
+        "weirdname.txt"
+      ]
+    },
+    {
+      "input": "",
+      "segments": [
+        "file"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,250 @@
+# <img src="deyli-icon-bw.svg" width="32" alt=""> Deyli
+
+File sharing over a local network or hotspot, for files of many GB. No internet, cloud or account.
+
+**Status:** working desktop host (Next.js on Node.js) and iOS app. Android and browser guests are not built yet.
+
+## Running
+
+Needs Node.js 24 (`.nvmrc`). The desktop app is a local web UI at http://localhost:3003; the peer server listens on port 53317 for other devices.
+
+```bash
+npm install
+npm run dev
+```
+
+A second desktop instance on the same machine, for testing (UI on 3004, peer port 53318, own data in `data-b/`):
+
+```bash
+npm run dev:b
+```
+
+Tests: `npm test` (protocol vectors and end-to-end transfers between two in-process engines: folder, no overwrite, wrong code, drop and resume, changed key).
+
+iOS (needs Xcode and [XcodeGen](https://github.com/yonaskolb/XcodeGen)):
+
+```bash
+cd ios && xcodegen && open Deyli.xcodeproj
+```
+
+Received files go to Files › On My iPhone › Deyli › Received. On a simulator the app shares the Mac's network, so give it its own port if a desktop instance uses 53317: `xcrun simctl spawn booted defaults write local.deyli.app deyli-port -int 53320`.
+
+### Code map
+
+- `src/protocol.js`, `ios/Deyli/Protocol.swift`: commitment, comparison code, chunk math; both checked against `protocol/vectors.json`
+- `src/engine.js`: desktop engine (peer HTTPS server, mDNS, send and receive, staging, resume, pinning)
+- `app/api/[...path]/route.js`: local UI API (localhost only, enforced in `proxy.js`)
+- `components/`: web UI
+- `ios/Deyli/`: SwiftUI app; `Network.swift` (TLS server and client, Bonjour), `Engine.swift` (same state machine as the desktop)
+
+### Peer protocol v1
+
+HTTPS with mutual TLS 1.3; each device has a self-signed P-256 certificate, identified by the SHA-256 of its DER (the fingerprint). mDNS service `_deyli._tcp`, TXT `v id name emoji fp`.
+
+| Request | Purpose |
+| --- | --- |
+| `GET /v1/info` | Device name, id, platform |
+| `POST /v1/offers` | File names and sizes, plus the commitment `SHA256("deyli-commit-v1" ‖ rA)` |
+| `POST /v1/offers/:id/reveal` | Sender reveals rA after getting rB; both show the code |
+| `GET /v1/offers/:id` | State; after accept, a bearer token and the chunks already held (resume) |
+| `PUT /v1/offers/:id/files/:fid/chunks/:i` | 8 MB chunk, `X-Deyli-Sha256` header |
+| `POST …/files/:fid/finish`, `POST /v1/offers/:id/cancel`, `…/abort` | End of file, cancel |
+
+Code: `SHA256("deyli-code-v1" ‖ rA ‖ rB ‖ fpSender ‖ fpReceiver)`, first 4 bytes as a big-endian integer, mod 10000. Resume re-offers the same share id and needs a new code check. Three wrong codes in 10 minutes pause offers from that device.
+
+### Known limits
+
+- Push only; no browsing or pulling from the other device
+- Source files are not locked; a file changed during sending fails its chunk hash on the receiver
+- No bundling of many tiny files; no FAT32 4 GB split
+- QR verification, browser guests and Android are not built
+- iOS stops receiving when the app is in the background
+- Tested with two desktop instances and the iOS simulator on one Mac, plus a 20 MB drop-and-resume test; not yet on separate machines or with multi-GB files
+
+## Scope
+
+- Installed apps: Android, iOS/iPadOS, Windows, macOS, Linux
+- Browser page for guests, served by an installed app
+- Discover devices, send files and folders, accept or reject, resume, verify integrity
+- Later: clipboard and text, browsing a shared folder
+- Out of scope: internet transfer, continuous folder sync
+
+## Architecture
+
+```
+App A  <-- mDNS discovery, HTTPS transfer -->  App B
+                                                 ^
+                                                 | HTTP (QR code or address)
+                                               Browser guest
+```
+
+Every app is both client and server. Parts: UI, discovery, transfer engine, security, storage adapter per OS.
+Two browsers can share only through an app host.
+
+## Platform constraints
+
+| Platform | Constraint | Handling |
+| --- | --- | --- |
+| Browser | Cannot listen or discover | Connects to an app that serves the page |
+| Browser | No secure-context APIs over HTTP | Ordinary downloads, chunked uploads |
+| iOS | Raw multicast needs an entitlement | Bonjour/mDNS with declared service type |
+| iOS | Background execution can expire | Resumable transfers; keep app open for very large ones |
+| iOS, macOS | Local network permission | Explain before the prompt |
+| Android | Background limits | Foreground service with notification |
+| Windows, Linux | Firewall | Add rule at install or show the port |
+
+## Security
+
+- Each device has its own key and self-signed certificate
+- TLS 1.3 between apps, certificates on both sides
+- Each device or browser session gets a random two-word name and emoji; installed apps keep theirs
+- Names are labels, not identity
+- Both users confirm every share, including resumes; no auto-accept
+- Paired devices pin fingerprints; a known name with a changed key is blocked
+- mDNS data is untrusted
+- Strip paths from file names, never overwrite silently, never auto-open
+- Files are not encrypted at rest by the app
+
+### Share verification
+
+**Comparison code (default)**
+
+1. Sender sends a hash of a random number.
+2. Receiver sends its own random number.
+3. Sender reveals its number; receiver checks the hash.
+4. Both hash the two numbers and both certificate fingerprints into a 4-digit code.
+5. Receiver types the code shown by the sender.
+
+**QR code (optional)**
+
+- Either side displays; the other scans
+- Carries the displayer's certificate fingerprint and a single-use, short-lived 256-bit secret
+- Scanner checks the fingerprint in the TLS handshake; both prove knowledge of the secret, bound to both fingerprints
+- The secret never crosses the network
+- On failure, abort; no automatic fallback
+
+A failed check aborts the share, warns both users and rate-limits retries.
+
+### Browser guests
+
+Off by default. One-time PIN, expiring session, access only to chosen files.
+Plain HTTP is readable and alterable by others on the network. Trusted networks only.
+
+## Transfer protocol
+
+1. **Offer:** files, sizes, relative paths
+2. **Agree:** verify and confirm on both sides
+3. **Accept:** check free space, issue a token for this share only
+4. **Status:** which chunks the receiver already has
+5. **Send:** missing chunks, hashed, about 8 MB each
+6. **Finish:** verify all chunks, move to final name
+
+- Push and pull
+- Lock source files against writes where the OS allows it
+- If a source changes or is deleted: stop that file, show an error, discard its partial data
+- HTTP range requests for browser downloads
+- Bundle many tiny files; handle the FAT32 4 GB limit
+- Protocol version in discovery and offer
+
+## Staging and memory
+
+| Platform | Staging location |
+| --- | --- |
+| Windows, macOS, Linux | Hidden folder on the destination drive |
+| Android | App-specific storage, or a pending entry at the destination |
+| iOS/iPadOS | Non-purgeable app folder, excluded from backup |
+| Browser | None; browser handles downloads, uploads read in slices |
+
+- Network → 256 KB–1 MB buffer → disk; hash while streaming
+- One partial file per file, with a record of verified chunks
+- Backpressure when disk is slower than network
+- At most 3 parallel streams to start
+- Delete on cancel; expire abandoned partials after 7 days
+- Senders read originals in place
+
+## Stack
+
+| Target | Technology |
+| --- | --- |
+| Web | Next.js (static export for guest pages served by apps) |
+| iPhone, iPad | Swift (SwiftUI) |
+| Android | Kotlin |
+| Windows, macOS, Linux | Next.js on local Node.js (UI in the browser at localhost) |
+
+Protocol is a standalone spec with shared test cases. iOS builds need a Mac and Apple developer signing.
+
+## Theme
+
+ERs Book & Quill theme, as is (`harry-potter-minalima` project). Dark default, light mode available.
+
+| Token | Dark | Light |
+| --- | --- | --- |
+| canvas | #101317 | #f3f3ed |
+| paper | #171c22 | #ffffff |
+| surface | #1e252d | #eaeae3 |
+| input | #12171d | #ffffff |
+| ink | #e8edf3 | #111111 |
+| muted | #a1adbb | #62675f |
+| subtle | #8493a5 | #72786f |
+| line | #35404d | #cecec5 |
+| emphasis | #ff7a2b | #006b96 |
+| emphasis hover | #ff9454 | #005475 |
+| primary fill | #ff7a2b | #00b8ff |
+| button ink | #101317 | #101317 |
+| blue | #00b8ff | #00b8ff |
+| highlight / line | #30231b / #885334 | #e7f6ff / #9bd8f1 |
+| danger / bg / line | #ffb1a1 / #351e1a / #8c4c40 | #a43108 / #fff0e7 / #e6ae97 |
+
+- Sources: `styles/tokens.css`, `lib/accents.js`, `ios/Deyli/Theme.swift`
+- Accents: Auto, Pink, Yellow, Blue, Orange, Green, Gray, White (Settings > Display)
+- Fonts: Arial; Consolas (web) / Menlo (iOS) labels; Georgia italic quotes; system fallback where missing
+- Radius: 5px buttons and inputs, 7px cards; 1px borders; 44pt minimum button height on iOS
+- 3px focus outline, thin scrollbars, reduced motion, phone to desktop layouts
+
+### Accent palette
+
+Fixed set, available in both modes. Light mode uses darker shades for text.
+
+| Accent | Dark | Light fill | Light text |
+| --- | --- | --- | --- |
+| Auto | #ff7a2b | #00b8ff | #006b96 |
+| Pink | #ff5fa8 | #ff6fb0 | #b0246a |
+| Yellow | #ffd23f | #ffd23f | #8a6a00 |
+| Blue | #4cc3ff (fill #00b8ff) | #00b8ff | #006b96 |
+| Orange | #ff7a2b | #ff8a3d | #b4500f |
+| Green | #3ddc84 | #3ddc84 | #1a7a43 |
+| Gray | #b8c2cf | #c5ccd5 | #4b5563 |
+| White | #ffffff (fill #f4f6f8) | #e3e6ea | #1f2328 |
+
+## Layout and settings
+
+- Web: left sidebar 224px (190px <=1150; icons only 74px <=950; 58px <=440), top bar, main content
+- iOS: 210pt sidebar at regular width >=700pt, else bottom bar
+- Sidebar: primary views, divider, Settings and secondary items
+- Settings: numbered accordion, one open at a time; number chip, title, hint, chevron; unsaved input kept
+- Display applies immediately; other settings use a sticky Save bar
+- 00 Display: Dark/Light switch, accent swatches, per device
+- Settings width capped at 1000px (web) / 900pt (iOS); one-column forms when narrow
+
+Proposed for Deyli:
+
+- Navigation: Devices, Transfers, History | Settings
+- Top bar: device name and emoji
+- Settings: 00 Display, 01 Identity, 02 Paired devices, 03 Verification, 04 Receiving and staging, 05 Browser guests, 06 Network
+
+## Roadmap
+
+- [x] Core: two desktops, manual IP, resume (20 GB over a real network drop not yet tested)
+- [x] Discovery and security
+- [ ] Android
+- [ ] Browser guest
+- [x] iOS
+- [ ] Polish: folders, queue, history, installers
+
+Early spikes: iOS background limits; TLS library exposes the peer's self-signed certificate on both sides.
+
+## Open questions
+
+- Personal use or public release?
+- Must two browsers share with no app running?
+- Is plain HTTP acceptable for guests?

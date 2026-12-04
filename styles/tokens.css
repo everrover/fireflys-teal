@@ -1,0 +1,180 @@
+:root {
+  color-scheme: dark;
+  --ink: #e8edf3;
+  --canvas: #101317;
+  --paper: #171c22;
+  --surface: #1e252d;
+  --input: #12171d;
+  --line: #35404d;
+  --muted: #a1adbb;
+  --subtle: #8493a5;
+  --blue: #00b8ff;
+  --accent: var(--blue);
+  --accent-hover: #35c7ff;
+  --accent-ink: #65d4ff;
+  --emphasis: #ff7a2b;
+  --emphasis-hover: #ff9454;
+  --highlight: #30231b;
+  --highlight-line: #885334;
+  --button-ink: #101317;
+  --sidebar: #0b0e12;
+  --sidebar-ink: #e8edf3;
+  --sidebar-muted: #a1adbb;
+  --info: #152733;
+  --danger: #ffb1a1;
+  --danger-bg: #351e1a;
+  --danger-line: #8c4c40;
+  --shadow: #0007;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --ink: #111111;
+  --canvas: #f3f3ed;
+  --paper: #ffffff;
+  --surface: #eaeae3;
+  --input: #ffffff;
+  --line: #cecec5;
+  --muted: #62675f;
+  --subtle: #72786f;
+  --accent-ink: #006b96;
+  --emphasis: #006b96;
+  --emphasis-hover: #005475;
+  --highlight: #e7f6ff;
+  --highlight-line: #9bd8f1;
+  --info: #edf6fc;
+  --danger: #a43108;
+  --danger-bg: #fff0e7;
+  --danger-line: #e6ae97;
+  --shadow: #0002;
+}
+
+/* Accent colours (Settings › Display). Generated from lib/accents.js; keep in sync with ios/Deyli/Theme.swift.
+   "auto" (no override) keeps neon orange in dark mode and blue in light mode. --blue is the fill used by
+   primary buttons, the logo tile and structural accents in light mode; dark mode fills use --emphasis. */
+:root[data-accent="pink"] {
+  --emphasis: #ff5fa8;
+  --emphasis-hover: #ff86be;
+  --accent-ink: #ff5fa8;
+  --blue: #ff5fa8;
+  --accent-hover: #ff5fa8;
+  --highlight: #35192a;
+  --highlight-line: #8c3d64;
+}
+:root[data-theme="light"][data-accent="pink"] {
+  --emphasis: #b0246a;
+  --emphasis-hover: #8e1c55;
+  --accent-ink: #b0246a;
+  --blue: #ff6fb0;
+  --accent-hover: #ff6fb0;
+  --highlight: #ffeaf4;
+  --highlight-line: #f3b2d2;
+}
+:root[data-accent="yellow"] {
+  --emphasis: #ffd23f;
+  --emphasis-hover: #ffdd6b;
+  --accent-ink: #ffd23f;
+  --blue: #ffd23f;
+  --accent-hover: #ffd23f;
+  --highlight: #332b12;
+  --highlight-line: #8a7329;
+}
+:root[data-theme="light"][data-accent="yellow"] {
+  --emphasis: #8a6a00;
+  --emphasis-hover: #6e5400;
+  --accent-ink: #8a6a00;
+  --blue: #ffd23f;
+  --accent-hover: #ffd23f;
+  --highlight: #fff8dc;
+  --highlight-line: #ecd681;
+}
+:root[data-accent="blue"] {
+  --emphasis: #4cc3ff;
+  --emphasis-hover: #7ad2ff;
+  --accent-ink: #4cc3ff;
+  --blue: #00b8ff;
+  --accent-hover: #00b8ff;
+  --highlight: #13293a;
+  --highlight-line: #2f6f94;
+}
+:root[data-theme="light"][data-accent="blue"] {
+  --emphasis: #006b96;
+  --emphasis-hover: #005475;
+  --accent-ink: #006b96;
+  --blue: #00b8ff;
+  --accent-hover: #00b8ff;
+  --highlight: #e7f6ff;
+  --highlight-line: #9bd8f1;
+}
+:root[data-accent="orange"] {
+  --emphasis: #ff7a2b;
+  --emphasis-hover: #ff9454;
+  --accent-ink: #ff7a2b;
+  --blue: #ff7a2b;
+  --accent-hover: #ff7a2b;
+  --highlight: #30231b;
+  --highlight-line: #885334;
+}
+:root[data-theme="light"][data-accent="orange"] {
+  --emphasis: #b4500f;
+  --emphasis-hover: #8f3f0b;
+  --accent-ink: #b4500f;
+  --blue: #ff8a3d;
+  --accent-hover: #ff8a3d;
+  --highlight: #fff1e6;
+  --highlight-line: #f2c29f;
+}
+:root[data-accent="green"] {
+  --emphasis: #3ddc84;
+  --emphasis-hover: #6be59f;
+  --accent-ink: #3ddc84;
+  --blue: #3ddc84;
+  --accent-hover: #3ddc84;
+  --highlight: #15301f;
+  --highlight-line: #2f7a4c;
+}
+:root[data-theme="light"][data-accent="green"] {
+  --emphasis: #1a7a43;
+  --emphasis-hover: #135f34;
+  --accent-ink: #1a7a43;
+  --blue: #3ddc84;
+  --accent-hover: #3ddc84;
+  --highlight: #e6f7ec;
+  --highlight-line: #a6dcb9;
+}
+:root[data-accent="gray"] {
+  --emphasis: #b8c2cf;
+  --emphasis-hover: #ced6e0;
+  --accent-ink: #b8c2cf;
+  --blue: #b8c2cf;
+  --accent-hover: #b8c2cf;
+  --highlight: #252b33;
+  --highlight-line: #56606c;
+}
+:root[data-theme="light"][data-accent="gray"] {
+  --emphasis: #4b5563;
+  --emphasis-hover: #374151;
+  --accent-ink: #4b5563;
+  --blue: #c5ccd5;
+  --accent-hover: #c5ccd5;
+  --highlight: #eef0f2;
+  --highlight-line: #c5cad1;
+}
+:root[data-accent="white"] {
+  --emphasis: #ffffff;
+  --emphasis-hover: #e6e9ee;
+  --accent-ink: #ffffff;
+  --blue: #f4f6f8;
+  --accent-hover: #f4f6f8;
+  --highlight: #262c34;
+  --highlight-line: #69737f;
+}
+:root[data-theme="light"][data-accent="white"] {
+  --emphasis: #1f2328;
+  --emphasis-hover: #000000;
+  --accent-ink: #1f2328;
+  --blue: #e3e6ea;
+  --accent-hover: #e3e6ea;
+  --highlight: #ececea;
+  --highlight-line: #bdbdb6;
+}

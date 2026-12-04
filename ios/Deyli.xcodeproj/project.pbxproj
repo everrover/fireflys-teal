@@ -1,0 +1,487 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		15B8B4FBE9C4414EFEDA5D7A /* Network.swift in Sources */ = {isa = PBXBuildFile; fileRef = 501EDE49E692305A3C0C027D /* Network.swift */; };
+		1F0BC73B6DA36F9117EA0A3B /* Dialogs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D797B8973E6728EEFBDBE22 /* Dialogs.swift */; };
+		51779E7C8A570F17B5FEE141 /* Brand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 595F8DCE33C3DE7DAE56ECD9 /* Brand.swift */; };
+		600136A727DE24D5036353AF /* ProtocolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C9C9AF7B01EA617F6F4B8CA /* ProtocolTests.swift */; };
+		610FC520D6E820D7567DE7CA /* DeyliApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCA6FE64ECB86949013FB185 /* DeyliApp.swift */; };
+		6C355370B77C25C89DE538B7 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D07CBDD056AA69150D72EA89 /* SettingsView.swift */; };
+		98E9382D9E28871459997F24 /* Identity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C9407293E47C0C2F79E09C4 /* Identity.swift */; };
+		B8FF6BAE59E3143FC23D33BF /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6283AD386C348690368AA839 /* Components.swift */; };
+		BE51940DA2AA7A498E8A9BB8 /* vectors.json in Resources */ = {isa = PBXBuildFile; fileRef = BA7EDD8F9E0AC233A910E24C /* vectors.json */; };
+		BED558F57314AC18A4809116 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = A532D11DA2E22D284D62726C /* Theme.swift */; };
+		C27BABB743EFE42E04FFEC79 /* Screens.swift in Sources */ = {isa = PBXBuildFile; fileRef = 257FE9FD9B5947E92D6FAD32 /* Screens.swift */; };
+		C338F6FAAAE7DFC1DCBCA1D2 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C7C5EC22B11E2C76AA2CB6A /* RootView.swift */; };
+		DFEE72973AEBA4C75F4431D4 /* Engine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 740F15732F8C4EEA33F44DA4 /* Engine.swift */; };
+		F33EADE71AD720A7789EBEC8 /* Protocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 117B7C9AFCABBA13939F5C3C /* Protocol.swift */; };
+		F457D29BF20E0EF360D8CF37 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 106F41403E32B1B749EB6C07 /* Assets.xcassets */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		7518A16B7684EFDCBDC5C4B9 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 3B9CCFCBD7C58653EF995F9F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 7EB52179C1959C41A30218D7;
+			remoteInfo = Deyli;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		106F41403E32B1B749EB6C07 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		117B7C9AFCABBA13939F5C3C /* Protocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Protocol.swift; sourceTree = "<group>"; };
+		257FE9FD9B5947E92D6FAD32 /* Screens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Screens.swift; sourceTree = "<group>"; };
+		501EDE49E692305A3C0C027D /* Network.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Network.swift; sourceTree = "<group>"; };
+		595F8DCE33C3DE7DAE56ECD9 /* Brand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Brand.swift; sourceTree = "<group>"; };
+		5D797B8973E6728EEFBDBE22 /* Dialogs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Dialogs.swift; sourceTree = "<group>"; };
+		6283AD386C348690368AA839 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
+		6C9C9AF7B01EA617F6F4B8CA /* ProtocolTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProtocolTests.swift; sourceTree = "<group>"; };
+		740F15732F8C4EEA33F44DA4 /* Engine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Engine.swift; sourceTree = "<group>"; };
+		7C7C5EC22B11E2C76AA2CB6A /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
+		8BD6C673ABA1AB9957BCA5E8 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		9C9407293E47C0C2F79E09C4 /* Identity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Identity.swift; sourceTree = "<group>"; };
+		A532D11DA2E22D284D62726C /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		B20AC51F0CD69D095212D606 /* Deyli.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Deyli.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B803AB252C1116E7A2CCDA42 /* DeyliTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = DeyliTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		BA7EDD8F9E0AC233A910E24C /* vectors.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = vectors.json; sourceTree = "<group>"; };
+		CCA6FE64ECB86949013FB185 /* DeyliApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeyliApp.swift; sourceTree = "<group>"; };
+		D07CBDD056AA69150D72EA89 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		0E466BA64296F8326C6C8F19 /* protocol */ = {
+			isa = PBXGroup;
+			children = (
+				BA7EDD8F9E0AC233A910E24C /* vectors.json */,
+			);
+			path = protocol;
+			sourceTree = "<group>";
+		};
+		10755D3682D9F69F7ADA8360 = {
+			isa = PBXGroup;
+			children = (
+				B8517F08AB154CC0D3ED1BDA /* Deyli */,
+				8EB6C02AF809AE6AFD3069A9 /* DeyliTests */,
+				D06CACD1B8A0763D534ABAC2 /* fireflys-teal */,
+				3A42C46C630D36236CC05FE0 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		3A42C46C630D36236CC05FE0 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				B20AC51F0CD69D095212D606 /* Deyli.app */,
+				B803AB252C1116E7A2CCDA42 /* DeyliTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		8EB6C02AF809AE6AFD3069A9 /* DeyliTests */ = {
+			isa = PBXGroup;
+			children = (
+				6C9C9AF7B01EA617F6F4B8CA /* ProtocolTests.swift */,
+			);
+			path = DeyliTests;
+			sourceTree = "<group>";
+		};
+		B8517F08AB154CC0D3ED1BDA /* Deyli */ = {
+			isa = PBXGroup;
+			children = (
+				106F41403E32B1B749EB6C07 /* Assets.xcassets */,
+				595F8DCE33C3DE7DAE56ECD9 /* Brand.swift */,
+				6283AD386C348690368AA839 /* Components.swift */,
+				CCA6FE64ECB86949013FB185 /* DeyliApp.swift */,
+				5D797B8973E6728EEFBDBE22 /* Dialogs.swift */,
+				740F15732F8C4EEA33F44DA4 /* Engine.swift */,
+				9C9407293E47C0C2F79E09C4 /* Identity.swift */,
+				8BD6C673ABA1AB9957BCA5E8 /* Info.plist */,
+				501EDE49E692305A3C0C027D /* Network.swift */,
+				117B7C9AFCABBA13939F5C3C /* Protocol.swift */,
+				7C7C5EC22B11E2C76AA2CB6A /* RootView.swift */,
+				257FE9FD9B5947E92D6FAD32 /* Screens.swift */,
+				D07CBDD056AA69150D72EA89 /* SettingsView.swift */,
+				A532D11DA2E22D284D62726C /* Theme.swift */,
+			);
+			path = Deyli;
+			sourceTree = "<group>";
+		};
+		D06CACD1B8A0763D534ABAC2 /* fireflys-teal */ = {
+			isa = PBXGroup;
+			children = (
+				0E466BA64296F8326C6C8F19 /* protocol */,
+			);
+			name = "fireflys-teal";
+			path = ..;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		2B223BFC37BA520E82F5158C /* DeyliTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1480031DC82ECFF8037918E0 /* Build configuration list for PBXNativeTarget "DeyliTests" */;
+			buildPhases = (
+				4539809D0546E91C3BFA2B66 /* Sources */,
+				AD2AD3538B7067F85EE81C0F /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				8689C1AA2A27D1901A62D4C1 /* PBXTargetDependency */,
+			);
+			name = DeyliTests;
+			packageProductDependencies = (
+			);
+			productName = DeyliTests;
+			productReference = B803AB252C1116E7A2CCDA42 /* DeyliTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		7EB52179C1959C41A30218D7 /* Deyli */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 42AF9088F435ADB71E24878E /* Build configuration list for PBXNativeTarget "Deyli" */;
+			buildPhases = (
+				1A089AB14C5F19551B7D7DF8 /* Sources */,
+				4D5F1ABFE1278237AA47E0F7 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Deyli;
+			packageProductDependencies = (
+			);
+			productName = Deyli;
+			productReference = B20AC51F0CD69D095212D606 /* Deyli.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		3B9CCFCBD7C58653EF995F9F /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					2B223BFC37BA520E82F5158C = {
+						ProvisioningStyle = Automatic;
+					};
+					7EB52179C1959C41A30218D7 = {
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 4D2C0B9281857036C6B592AD /* Build configuration list for PBXProject "Deyli" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 10755D3682D9F69F7ADA8360;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 3A42C46C630D36236CC05FE0 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				7EB52179C1959C41A30218D7 /* Deyli */,
+				2B223BFC37BA520E82F5158C /* DeyliTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		4D5F1ABFE1278237AA47E0F7 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F457D29BF20E0EF360D8CF37 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AD2AD3538B7067F85EE81C0F /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BE51940DA2AA7A498E8A9BB8 /* vectors.json in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		1A089AB14C5F19551B7D7DF8 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				51779E7C8A570F17B5FEE141 /* Brand.swift in Sources */,
+				B8FF6BAE59E3143FC23D33BF /* Components.swift in Sources */,
+				610FC520D6E820D7567DE7CA /* DeyliApp.swift in Sources */,
+				1F0BC73B6DA36F9117EA0A3B /* Dialogs.swift in Sources */,
+				DFEE72973AEBA4C75F4431D4 /* Engine.swift in Sources */,
+				98E9382D9E28871459997F24 /* Identity.swift in Sources */,
+				15B8B4FBE9C4414EFEDA5D7A /* Network.swift in Sources */,
+				F33EADE71AD720A7789EBEC8 /* Protocol.swift in Sources */,
+				C338F6FAAAE7DFC1DCBCA1D2 /* RootView.swift in Sources */,
+				C27BABB743EFE42E04FFEC79 /* Screens.swift in Sources */,
+				6C355370B77C25C89DE538B7 /* SettingsView.swift in Sources */,
+				BED558F57314AC18A4809116 /* Theme.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4539809D0546E91C3BFA2B66 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				600136A727DE24D5036353AF /* ProtocolTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		8689C1AA2A27D1901A62D4C1 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 7EB52179C1959C41A30218D7 /* Deyli */;
+			targetProxy = 7518A16B7684EFDCBDC5C4B9 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		0DB10E9DE9CD0824AEE17A96 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				"CODE_SIGN_IDENTITY[sdk=iphonesimulator*]" = "-";
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		1474377853205F782D2B8382 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				"CODE_SIGN_IDENTITY[sdk=iphonesimulator*]" = "-";
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		23C89DE1DD1C753447EEC21B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = local.deyli.app.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Deyli.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Deyli";
+			};
+			name = Release;
+		};
+		4774319DE69913ED7F4834A2 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = local.deyli.app.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Deyli.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Deyli";
+			};
+			name = Debug;
+		};
+		500447F38D6BFB59ECBBAE49 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = Deyli/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = local.deyli.app;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		6E186F4B64D538CCBE217912 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = Deyli/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = local.deyli.app;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		1480031DC82ECFF8037918E0 /* Build configuration list for PBXNativeTarget "DeyliTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4774319DE69913ED7F4834A2 /* Debug */,
+				23C89DE1DD1C753447EEC21B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		42AF9088F435ADB71E24878E /* Build configuration list for PBXNativeTarget "Deyli" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				500447F38D6BFB59ECBBAE49 /* Debug */,
+				6E186F4B64D538CCBE217912 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		4D2C0B9281857036C6B592AD /* Build configuration list for PBXProject "Deyli" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1474377853205F782D2B8382 /* Debug */,
+				0DB10E9DE9CD0824AEE17A96 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 3B9CCFCBD7C58653EF995F9F /* Project object */;
+}

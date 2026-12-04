@@ -1,0 +1,24 @@
+{
+  "name": "deyli",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Deyli: local network file sharing. Desktop host (Next.js on local Node.js) and guest pages.",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "next dev --hostname 127.0.0.1 --port 3003",
+    "build": "next build",
+    "start": "next start --hostname 127.0.0.1 --port 3003",
+    "test": "node --test test/*.test.js",
+    "dev:b": "DEYLI_DIST_DIR=.next-b DEYLI_DATA_DIR=./data-b DEYLI_PEER_PORT=53318 DEYLI_DESTINATION=./data-b/received next dev --hostname 127.0.0.1 --port 3004"
+  },
+  "dependencies": {
+    "bonjour-service": "^1.4.4",
+    "next": "^16.5.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "selfsigned": "^5.5.0"
+  }
+}
