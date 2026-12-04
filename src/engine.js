@@ -1,4 +1,4 @@
-// The Deyli engine: one per desktop app. It is both server (receives offers and chunks over mutual TLS) and client
+// The fileER engine: one per desktop app. It is both server (receives offers and chunks over mutual TLS) and client
 // (sends offers and chunks). The Next.js UI talks to it through app/api routes on 127.0.0.1 only.
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';

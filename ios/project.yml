@@ -23,7 +23,13 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: local.deyli.app
         INFOPLIST_FILE: Deyli/Info.plist
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        TARGETED_DEVICE_FAMILY: "1,2"
+        TARGETED_DEVICE_FAMILY: "1,2,6"
+        # Mac build: Mac Catalyst with the Mac idiom, same bundle id, sandbox entitlements.
+        SUPPORTS_MACCATALYST: YES
+        DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER: NO
+        "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]": Deyli/Deyli-mac.entitlements
+        "CODE_SIGN_IDENTITY[sdk=macosx*]": "-"
+        MACOSX_DEPLOYMENT_TARGET: "14.0"
   DeyliTests:
     type: bundle.unit-test
     platform: iOS

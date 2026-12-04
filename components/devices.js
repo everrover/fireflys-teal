@@ -28,9 +28,9 @@ export function Devices({ app }) {
   const { state } = app, [address, setAddress] = useState('');
   const online = state.devices.filter(device => device.online).length;
   return <>
-    <Heading title="Devices" description={`Deyli apps on this network appear here. ${online ? `${online} online.` : 'Nothing found yet.'} Both people confirm every share with a 4-digit code.`} actions={<BusyButton className="btn small" onClick={() => app.run(() => api('/api/devices/refresh', { method: 'POST' }))}>Refresh ↻</BusyButton>} />
+    <Heading title="Devices" description={`fileER apps on this network appear here. ${online ? `${online} online.` : 'Nothing found yet.'} Both people confirm every share with a 4-digit code.`} actions={<BusyButton className="btn small" onClick={() => app.run(() => api('/api/devices/refresh', { method: 'POST' }))}>Refresh ↻</BusyButton>} />
     {state.devices.length ? <div className="grid">{state.devices.map(device => <DeviceCard key={device.key} device={device} app={app} />)}</div>
-      : <Empty symbol="◎" title="Looking for devices…">Open Deyli on another computer or phone on the same Wi-Fi or hotspot. If it does not appear, the network may block discovery: add it by address below.</Empty>}
+      : <Empty symbol="◎" title="Looking for devices…">Open fileER on another computer or phone on the same Wi-Fi or hotspot. If it does not appear, the network may block discovery: add it by address below.</Empty>}
     <div className="add-device">
       <div className="section-title">Add by address</div>
       <form className="inline-form" onSubmit={async event => { event.preventDefault(); const value = address; await app.run(async () => { await api('/api/devices', { method: 'POST', body: { address: value } }); setAddress(''); app.notify(`Added ${value}.`); }); }}>

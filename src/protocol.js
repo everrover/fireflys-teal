@@ -1,4 +1,4 @@
-// Deyli protocol v1 primitives. Pure functions; the spec is protocol/PROTOCOL.md and the shared
+// fileER protocol v1 primitives. Pure functions; the spec is protocol/PROTOCOL.md and the shared
 // vectors in protocol/vectors.json are checked by test/protocol.test.js and the iOS unit tests.
 import { createHash, randomBytes } from 'node:crypto';
 

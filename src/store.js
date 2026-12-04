@@ -16,7 +16,7 @@ export function saveJson(dir, name, value) {
 }
 
 export const defaultSettings = () => ({
-  destination: process.env.DEYLI_DESTINATION || path.join(os.homedir(), 'Downloads', 'Deyli'),
+  destination: process.env.DEYLI_DESTINATION || path.join(os.homedir(), 'Downloads', 'fileER'),
   discovery: process.env.DEYLI_DISCOVERY !== '0',
   peerPort: Number(process.env.DEYLI_PEER_PORT) || 53317,
   verification: 'code',

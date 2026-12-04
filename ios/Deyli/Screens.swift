@@ -8,9 +8,9 @@ struct DevicesView: View {
     @State private var busy = false
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Heading(title: "Devices", description: "Deyli apps on this network appear here. Both people confirm every share with a 4-digit code.")
+            Heading(title: "Devices", description: "fileER apps on this network appear here. Both people confirm every share with a 4-digit code.")
             if model.devices.isEmpty {
-                EmptyState(symbol: "◎", title: "Looking for devices…", text: "Open Deyli on another phone or computer on the same Wi-Fi or hotspot. If it does not appear, add it by address below.")
+                EmptyState(symbol: "◎", title: "Looking for devices…", text: "Open fileER on another phone or computer on the same Wi-Fi or hotspot. If it does not appear, add it by address below.")
             } else {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 14)], spacing: 14) { ForEach(model.devices, id: \.key) { DeviceCard(device: $0, onSend: onSend) } }
             }
@@ -37,8 +37,10 @@ struct DeviceCard: View {
                 Text(device.emoji).font(.system(size: 30)).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(device.name).font(Fonts.text(16, bold: true)).foregroundStyle(palette.ink).lineLimit(1)
-                    Text(device.address).font(Fonts.mono(11)).foregroundStyle(palette.muted)
+                    Text("\(DeviceKind.label(device.platform)) · \(device.address)").font(Fonts.mono(11)).foregroundStyle(palette.muted).lineLimit(1)
                 }
+                Spacer(minLength: 8)
+                DeviceKindIcon(platform: device.platform, size: 36)
             }
             HStack(spacing: 5) {
                 Tag(text: device.online ? "● Online" : "○ Offline", tone: device.online ? .ok : .dark)
@@ -66,7 +68,7 @@ struct TransfersView: View {
         let _ = model.revision
         let active = model.transfers.filter { $0.isLive || $0.state == "interrupted" }, done = model.transfers.filter { !($0.isLive || $0.state == "interrupted") }
         VStack(alignment: .leading, spacing: 14) {
-            Heading(title: "Transfers", description: "Files go straight between devices in 8 MB chunks, each checked by hash. Keep Deyli open for very large transfers; a dropped connection can resume.")
+            Heading(title: "Transfers", description: "Files go straight between devices in 8 MB chunks, each checked by hash. Keep fileER open for very large transfers; a dropped connection can resume.")
             if model.transfers.isEmpty { EmptyState(symbol: "⇅", title: "Nothing moving", text: "Pick a device to send files. Incoming shares appear here and ask for your confirmation first.") }
             if !active.isEmpty { SectionTitle(text: "Active") }
             ForEach(active) { TransferCard(transfer: $0, onReview: onReview) }
@@ -134,7 +136,7 @@ struct TransferCard: View {
                 if outgoing && transfer.state == "interrupted" { Button("Resume ↻") { model.resume(transfer) }.themedButton(.primary, small: true) }
                 if outgoing && transfer.state == "failed" { Button("Try again") { model.resume(transfer) }.themedButton(small: true) }
                 if transfer.isLive || transfer.state == "interrupted" { Button(["awaiting-user", "verifying"].contains(transfer.state) ? "Decline" : "Cancel") { model.cancel(transfer) }.themedButton(.danger, small: true) }
-                if !outgoing && transfer.state == "completed" { Text("Saved in Files › Deyli › Received").font(Fonts.text(12)).foregroundStyle(palette.muted) }
+                if !outgoing && transfer.state == "completed" { Text("Saved in \(DeviceKind.receivedLocation)").font(Fonts.text(12)).foregroundStyle(palette.muted) }
             }
         }
         .padding(16).frame(maxWidth: .infinity, alignment: .leading)

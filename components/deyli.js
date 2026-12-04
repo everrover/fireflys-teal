@@ -65,7 +65,7 @@ export default function Deyli() {
         <div><strong className="desktop-only">{titles[view]}</strong></div>
       </header>
       <main id="main" tabIndex={-1}>
-        {!state ? (error ? <div className="empty-list"><div className="empty-symbol">!</div><h3>Unable to reach the Deyli engine.</h3><p>{error}</p><button className="btn primary" onClick={() => location.reload()}>Try again ↻</button></div> : <div className="loading">LOADING…</div>) : <>
+        {!state ? (error ? <div className="empty-list"><div className="empty-symbol">!</div><h3>Unable to reach the fileER engine.</h3><p>{error}</p><button className="btn primary" onClick={() => location.reload()}>Try again ↻</button></div> : <div className="loading">LOADING…</div>) : <>
           {state.status.peer === 'error' && <div className="warning danger" role="alert">{state.status.error} Other devices cannot send to this one until it is fixed.</div>}
           {view === 'devices' && <Devices app={app} />}
           {view === 'transfers' && <Transfers app={app} onReview={id => setDismissed(list => list.filter(item => item !== id))} />}

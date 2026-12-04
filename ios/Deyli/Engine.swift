@@ -61,7 +61,7 @@ final class Transfer: Identifiable {
 struct PairedDevice: Codable, Identifiable { var id: String, name: String, emoji: String, fingerprint: String, pairedAt: Date }
 struct HistoryEntry: Codable, Identifiable { var id: String, direction: String, peerName: String, peerEmoji: String, state: String, error: String, files: Int, bytes: Int64, at: Date, names: [String] }
 struct Device: Identifiable, Equatable {
-    var key: String, id: String, name: String, emoji: String, fingerprint: String, address: String, source: String, online: Bool, error: String = "", paired = false, keyChanged = false, protocolMismatch = false
+    var key: String, id: String, name: String, emoji: String, fingerprint: String, address: String, source: String, online: Bool, error: String = "", paired = false, keyChanged = false, protocolMismatch = false, platform = ""
     var identifier: String { key }
 }
 extension Device { var idValue: String { key } }
@@ -87,6 +87,8 @@ final class AppModel: ObservableObject {
     @Published var localNetworkExplained = UserDefaults.standard.bool(forKey: "deyli-network-explained")
 
     private var nearby: [String: NearbyService] = [:]
+    /// Device types learned from /v1/info for nearby devices whose mDNS record has none (older apps, stale caches). "?" = asked, unknown.
+    private var probedPlatforms: [String: String] = [:]
     private var manual: [String: Device] = [:]
     private let server = PeerServer()
     private let discovery = Discovery()
@@ -108,9 +110,13 @@ final class AppModel: ObservableObject {
         var values = URLResourceValues(); values.isExcludedFromBackup = true; try? url.setResourceValues(values)
         return url
     }()
-    /// Visible in the Files app under On My iPhone › Deyli › Received.
+    /// iPhone/iPad: Files app › On My iPhone › fileER › Received. Mac: ~/Downloads/fileER.
     static let destination: URL = {
+        #if targetEnvironment(macCatalyst)
+        let url = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0].appendingPathComponent("fileER", isDirectory: true)
+        #else
         let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Received", isDirectory: true)
+        #endif
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
     }()
@@ -136,7 +142,7 @@ final class AppModel: ObservableObject {
     func startNetworking() {
         guard let identity else { return }
         server.onState = { [weak self] state, error in DispatchQueue.main.async { self?.status = (state, error); self?.bump() } }
-        server.start(identity: identity, preferredPort: UInt16(preferredPort), txt: ["v": "\(DeyliProtocol.version)", "id": identity.id, "name": identity.name, "emoji": identity.emoji, "fp": identity.fingerprint], handler: self, advertise: discoveryOn)
+        server.start(identity: identity, preferredPort: UInt16(preferredPort), txt: ["v": "\(DeyliProtocol.version)", "id": identity.id, "name": identity.name, "emoji": identity.emoji, "fp": identity.fingerprint, "os": DeviceKind.local], handler: self, advertise: discoveryOn)
         discovery.ownId = identity.id
         discovery.onChange = { [weak self] found in self?.nearby = found; self?.rebuildDevices() }
         if discoveryOn { discovery.start() } else { discovery.stop() }
@@ -172,7 +178,9 @@ final class AppModel: ObservableObject {
         for device in manual.values { list[device.key] = device }
         for service in nearby.values where !service.address.isEmpty {
             if let existing = list[service.id], existing.online { continue }
-            list[service.id] = Device(key: service.id, id: service.id, name: service.name, emoji: service.emoji, fingerprint: service.fingerprint, address: service.address, source: "nearby", online: true, protocolMismatch: service.protocolVersion != DeyliProtocol.version)
+            let platform = DeviceKind.normalize(service.platform.isEmpty ? probedPlatforms[service.id] ?? "" : service.platform)
+            if platform.isEmpty, probedPlatforms[service.id] == nil { probePlatform(service) }
+            list[service.id] = Device(key: service.id, id: service.id, name: service.name, emoji: service.emoji, fingerprint: service.fingerprint, address: service.address, source: "nearby", online: true, protocolMismatch: service.protocolVersion != DeyliProtocol.version, platform: platform)
         }
         devices = list.values.map { device in
             var device = device
@@ -181,12 +189,22 @@ final class AppModel: ObservableObject {
         }.sorted { ($0.online ? 0 : 1, $0.name) < ($1.online ? 0 : 1, $1.name) }
     }
 
+    /// Asks a nearby device once for its type. Display only: the code check still decides trust.
+    private func probePlatform(_ service: NearbyService) {
+        probedPlatforms[service.id] = "?"
+        Task {
+            let info = try? await client.request(service.address, "GET", "/v1/info", timeout: 4).0
+            if let info, info["id"] as? String == service.id { probedPlatforms[service.id] = DeviceKind.normalize(info["platform"] as? String ?? "") }
+            rebuildDevices()
+        }
+    }
+
     func refreshManual() async {
         for address in manualAddresses {
             do {
                 let (info, fingerprint) = try await client.request(address, "GET", "/v1/info", timeout: 4)
                 let id = info["id"] as? String ?? ""
-                manual[address] = Device(key: id.isEmpty ? "addr:\(address)" : id, id: id, name: info["name"] as? String ?? address, emoji: info["emoji"] as? String ?? "📡", fingerprint: fingerprint, address: address, source: "manual", online: true, protocolMismatch: (info["protocol"] as? Int ?? 0) != DeyliProtocol.version)
+                manual[address] = Device(key: id.isEmpty ? "addr:\(address)" : id, id: id, name: info["name"] as? String ?? address, emoji: info["emoji"] as? String ?? "📡", fingerprint: fingerprint, address: address, source: "manual", online: true, protocolMismatch: (info["protocol"] as? Int ?? 0) != DeyliProtocol.version, platform: DeviceKind.normalize(info["platform"] as? String ?? ""))
             } catch {
                 var device = manual[address] ?? Device(key: "addr:\(address)", id: "", name: address, emoji: "📡", fingerprint: "", address: address, source: "manual", online: false)
                 device.online = false; device.error = error.localizedDescription
@@ -255,7 +273,7 @@ final class AppModel: ObservableObject {
 
     func enteredBackground() {
         guard transfers.contains(where: { $0.isLive }), backgroundTask == .invalid else { return }
-        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Deyli transfer") { [weak self] in Task { @MainActor in self?.endBackgroundTask() } }
+        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "fileER transfer") { [weak self] in Task { @MainActor in self?.endBackgroundTask() } }
     }
     private func endBackgroundTask() { if backgroundTask != .invalid { UIApplication.shared.endBackgroundTask(backgroundTask); backgroundTask = .invalid } }
 
@@ -271,7 +289,7 @@ final class AppModel: ObservableObject {
 
     fileprivate func info() -> [String: Any] {
         guard let identity else { return [:] }
-        return ["protocol": DeyliProtocol.version, "id": identity.id, "name": identity.name, "emoji": identity.emoji, "fingerprint": identity.fingerprint, "platform": "ios"]
+        return ["protocol": DeyliProtocol.version, "id": identity.id, "name": identity.name, "emoji": identity.emoji, "fingerprint": identity.fingerprint, "platform": DeviceKind.local]
     }
 
     fileprivate func receiveOffer(_ body: [String: Any], fingerprint: String, address: String) throws -> [String: Any] {

@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key><string>$(DEVELOPMENT_LANGUAGE)</string>
-	<key>CFBundleDisplayName</key><string>Deyli</string>
+	<key>CFBundleDisplayName</key><string>fileER</string>
 	<key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
@@ -13,7 +13,7 @@
 	<key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key><true/>
 	<key>ITSAppUsesNonExemptEncryption</key><false/>
-	<key>NSLocalNetworkUsageDescription</key><string>Deyli finds and connects to your other devices on this Wi-Fi or hotspot to send and receive files directly. Nothing goes to the internet.</string>
+	<key>NSLocalNetworkUsageDescription</key><string>fileER finds and connects to your other devices on this Wi-Fi or hotspot to send and receive files directly. Nothing goes to the internet.</string>
 	<key>NSBonjourServices</key><array><string>_deyli._tcp</string></array>
 	<key>UIFileSharingEnabled</key><true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key><true/>

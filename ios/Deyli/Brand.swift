@@ -1,17 +1,14 @@
 import SwiftUI
 
-/// The Deyli mark: an arrow into a "D" (same paths as deyli-icon-bw.svg, 1024 viewBox).
+/// The fileER mark: an "E" whose middle bar is an arrow (same paths as fileer-icon-bw.svg, 1024 viewBox).
 struct BrandMark: Shape {
     func path(in rect: CGRect) -> Path {
         let s = min(rect.width, rect.height) / 1024
         func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * s, y: rect.minY + y * s) }
         var path = Path()
-        path.move(to: p(352, 232)); path.addLine(to: p(492, 232))
-        path.addCurve(to: p(792, 512), control1: p(668, 232), control2: p(792, 346))
-        path.addCurve(to: p(492, 792), control1: p(792, 678), control2: p(668, 792))
-        path.addLine(to: p(352, 792))
-        path.move(to: p(192, 512)); path.addLine(to: p(576, 512))
-        path.move(to: p(464, 396)); path.addLine(to: p(580, 512)); path.addLine(to: p(464, 628))
+        path.move(to: p(672, 248)); path.addLine(to: p(256, 248)); path.addLine(to: p(256, 776)); path.addLine(to: p(672, 776))
+        path.move(to: p(256, 512)); path.addLine(to: p(768, 512))
+        path.move(to: p(656, 400)); path.addLine(to: p(768, 512)); path.addLine(to: p(656, 624))
         return path
     }
 }
@@ -40,7 +37,7 @@ struct Splash: View {
                 palette.canvas.ignoresSafeArea()
                 VStack(spacing: 18) {
                     BrandTile(size: 104).scaleEffect(shown ? 1 : 0.6).rotationEffect(.degrees(shown ? 0 : -8)).opacity(shown ? 1 : 0)
-                    Text("Deyli").font(Fonts.text(30, bold: true)).foregroundStyle(palette.emphasis).offset(y: shown ? 0 : 8).opacity(shown ? 1 : 0)
+                    Text("fileER").font(Fonts.text(30, bold: true)).foregroundStyle(palette.emphasis).offset(y: shown ? 0 : 8).opacity(shown ? 1 : 0)
                 }
             }
             .allowsHitTesting(false)
@@ -50,5 +47,67 @@ struct Splash: View {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.3) { withAnimation(.easeOut(duration: 0.45)) { done = true } }
             }
         }
+    }
+}
+
+/// What kind of device a peer is, from the optional `platform` field (`/v1/info`) or TXT key `os`.
+enum DeviceKind {
+    /// This device's platform: an iPhone, an iPad, or a Mac running the app.
+    static var local: String {
+        if ProcessInfo.processInfo.isMacCatalystApp || ProcessInfo.processInfo.isiOSAppOnMac { return "macos" }
+        return UIDevice.current.userInterfaceIdiom == .pad ? "ipados" : "ios"
+    }
+    /// Accepts current values and the raw Node.js names older desktop apps sent (darwin, win32).
+    static func normalize(_ raw: String) -> String {
+        switch raw.lowercased() {
+        case "darwin", "mac", "macos": "macos"
+        case "win32", "windows": "windows"
+        case "ios", "ipados", "linux", "?": raw.lowercased()
+        default: raw.isEmpty ? "" : "linux"
+        }
+    }
+    /// Where received files land, as the user finds them.
+    static var receivedLocation: String {
+        switch local {
+        case "macos": "Downloads › fileER"
+        case "ipados": "Files › On My iPad › fileER › Received"
+        default: "Files › On My iPhone › fileER › Received"
+        }
+    }
+    static func symbol(_ platform: String) -> String {
+        switch platform {
+        case "ios": "iphone"
+        case "ipados": "ipad"
+        case "macos": "laptopcomputer"
+        case "windows": "pc"
+        case "linux": "desktopcomputer"
+        default: "display"
+        }
+    }
+    static func label(_ platform: String) -> String {
+        switch platform {
+        case "ios": "iPhone"
+        case "ipados": "iPad"
+        case "macos": "Mac"
+        case "windows": "Windows PC"
+        case "linux": "Linux computer"
+        default: "Device"
+        }
+    }
+}
+
+/// Device-type badge: SF Symbol for the platform in a small outlined square.
+struct DeviceKindIcon: View {
+    @Environment(\.palette) private var palette
+    let platform: String
+    var size: CGFloat = 26
+    var body: some View {
+        Image(systemName: DeviceKind.symbol(platform))
+            .font(.system(size: size * 0.5, weight: .semibold))
+            .foregroundStyle(palette.emphasis)
+            .frame(width: size, height: size)
+            .background(palette.surface, in: RoundedRectangle(cornerRadius: 5))
+            .overlay(RoundedRectangle(cornerRadius: 5).stroke(palette.line, lineWidth: 1))
+            .accessibilityLabel(DeviceKind.label(platform))
     }
 }

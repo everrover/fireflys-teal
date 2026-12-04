@@ -22,9 +22,9 @@ struct RootView: View {
             ZStack {
                 palette.canvas.ignoresSafeArea()
                 if wide {
-                    HStack(spacing: 0) { Sidebar(screen: $screen); content }
+                    HStack(spacing: 0) { Sidebar(screen: $screen); content(wide: true) }
                 } else {
-                    VStack(spacing: 0) { content; BottomBar(screen: $screen) }
+                    VStack(spacing: 0) { content(wide: false); BottomBar(screen: $screen) }
                 }
                 if !model.toast.isEmpty { ToastView(text: model.toast).frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, wide ? 24 : 80) }
                 Splash()
@@ -39,13 +39,13 @@ struct RootView: View {
         }
     }
 
-    @ViewBuilder private var content: some View {
+    @ViewBuilder private func content(wide: Bool) -> some View {
         VStack(spacing: 0) {
-            TopBar(screen: screen)
+            TopBar(screen: screen, compact: !wide)
             if let identity = model.identity, !model.localNetworkExplained {
                 LocalNetworkIntro(name: identity.name)
             } else if !model.startupError.isEmpty {
-                ScrollView { Notice(text: "Deyli could not start: \(model.startupError)", danger: true).padding(20) }
+                ScrollView { Notice(text: "fileER could not start: \(model.startupError)", danger: true).padding(20) }
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
@@ -73,7 +73,8 @@ struct Sidebar: View {
     @Binding var screen: Screen
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 11) { BrandTile(); Text("Deyli").font(Fonts.text(24, bold: true)).tracking(-0.8).foregroundStyle(palette.sidebarInk) }.padding(.bottom, 30)
+            HStack(spacing: 11) { BrandTile(); Text("fileER").font(Fonts.text(24, bold: true)).tracking(-0.8).foregroundStyle(palette.sidebarInk) }.padding(.bottom, 16)
+            ThisDevice(ink: palette.sidebarInk, muted: palette.sidebarMuted).padding(.bottom, 26)
             Text("SHARE").font(Fonts.text(9)).tracking(1.6).foregroundStyle(palette.sidebarMuted).padding(.bottom, 12)
             ForEach([Screen.devices, .transfers, .history]) { item in navItem(item) }
             Rectangle().fill(Color.white.opacity(0.14)).frame(height: 1).padding(.vertical, 14)
@@ -134,21 +135,22 @@ struct BottomBar: View {
 
 struct TopBar: View {
     @Environment(\.palette) private var palette
-    @EnvironmentObject private var model: AppModel
     let screen: Screen
+    /// Phone layout: no sidebar, so the top bar carries the logo and this device.
+    var compact = true
     var body: some View {
-        HStack(spacing: 10) {
-            if let identity = model.identity {
-                Text(identity.emoji).font(.system(size: 26)).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(identity.name).font(Fonts.text(15, bold: true)).foregroundStyle(palette.ink).lineLimit(1)
-                    Text("This device · \(Self.localAddress() ?? "no network")\(model.port > 0 ? ":\(model.port)" : "")").font(Fonts.mono(10)).foregroundStyle(palette.muted).lineLimit(1)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                if compact {
+                    BrandTile(size: 34)
+                    Text("fileER").font(Fonts.text(22, bold: true)).tracking(-0.6).foregroundStyle(palette.ink)
                 }
+                Spacer()
+                Text(screen.title.uppercased()).font(Fonts.text(10, bold: true)).tracking(1.1).foregroundStyle(palette.emphasis)
             }
-            Spacer()
-            Text(screen.title.uppercased()).font(Fonts.text(10, bold: true)).tracking(1.1).foregroundStyle(palette.emphasis)
+            if compact { ThisDevice(ink: palette.ink, muted: palette.muted) }
         }
-        .padding(.horizontal, 20).frame(minHeight: 60)
+        .padding(.horizontal, 20).padding(.vertical, 12).frame(minHeight: 60)
         .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1) }
     }
 
@@ -165,6 +167,26 @@ struct TopBar: View {
             result = String(cString: host); if name == "en0" { break }
         }
         return result
+    }
+}
+
+/// This device: type icon, emoji, name and the address others can type.
+struct ThisDevice: View {
+    @EnvironmentObject private var model: AppModel
+    var ink: Color
+    var muted: Color
+    var body: some View {
+        if let identity = model.identity {
+            HStack(spacing: 9) {
+                DeviceKindIcon(platform: DeviceKind.local, size: 30)
+                Text(identity.emoji).font(.system(size: 22)).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(identity.name).font(Fonts.text(14, bold: true)).foregroundStyle(ink).lineLimit(1)
+                    Text("This \(DeviceKind.label(DeviceKind.local)) · \(TopBar.localAddress() ?? "no network")\(model.port > 0 ? ":\(model.port)" : "")").font(Fonts.mono(10)).foregroundStyle(muted).lineLimit(1).minimumScaleFactor(0.8)
+                }
+            }
+            .accessibilityElement(children: .combine)
+        }
     }
 }
 
@@ -195,9 +217,9 @@ struct LocalNetworkIntro: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 BrandTile(size: 64)
-                Heading(title: "Hello, \(name)", description: "Deyli sends files straight between your devices on the same Wi-Fi or hotspot. No internet, cloud or account.")
-                Notice(text: "Next, iOS will ask to let Deyli find and connect to devices on your local network. Allow it, or other devices cannot see or send to this one. You can change it later in iOS Settings › Privacy & Security › Local Network.")
-                Hint(text: "Every share is confirmed on both devices with a 4-digit code. Received files appear in the Files app under On My iPhone › Deyli › Received.")
+                Heading(title: "Hello, \(name)", description: "fileER sends files straight between your devices on the same Wi-Fi or hotspot. No internet, cloud or account.")
+                Notice(text: "Next, iOS will ask to let fileER find and connect to devices on your local network. Allow it, or other devices cannot see or send to this one. You can change it later in iOS Settings › Privacy & Security › Local Network.")
+                Hint(text: "Every share is confirmed on both devices with a 4-digit code. Received files appear in the Files app under On My iPhone › fileER › Received.")
                 Button("Continue") { model.confirmLocalNetwork() }.themedButton(.primary)
             }.padding(24).frame(maxWidth: 560, alignment: .leading)
         }

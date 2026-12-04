@@ -1,4 +1,4 @@
-# <img src="deyli-icon-bw.svg" width="32" alt=""> Deyli
+# <img src="fileer-icon-bw.svg" width="32" alt=""> fileER
 
 File sharing over a local network or hotspot, for files of many GB. No internet, cloud or account.
 
@@ -27,7 +27,15 @@ iOS (needs Xcode and [XcodeGen](https://github.com/yonaskolb/XcodeGen)):
 cd ios && xcodegen && open Deyli.xcodeproj
 ```
 
-Received files go to Files › On My iPhone › Deyli › Received. On a simulator the app shares the Mac's network, so give it its own port if a desktop instance uses 53317: `xcrun simctl spawn booted defaults write local.deyli.app deyli-port -int 53320`.
+Received files go to Files › On My iPhone › fileER › Received.
+
+MacBook: the same SwiftUI app runs natively on macOS 14+ through Mac Catalyst (sidebar layout, sandboxed, saves to `~/Downloads/fileER`). In Xcode pick the **My Mac (Mac Catalyst)** destination, or:
+
+```bash
+cd ios && xcodebuild -scheme Deyli -destination 'platform=macOS,variant=Mac Catalyst' -derivedDataPath build/dd build && open build/dd/Build/Products/Debug-maccatalyst/Deyli.app
+```
+
+To give the Mac build to someone else, set your Apple team in Signing & Capabilities and archive it; the ad-hoc signature used here only runs on this Mac. On a simulator the app shares the Mac's network, so give it its own port if a desktop instance uses 53317: `xcrun simctl spawn booted defaults write local.deyli.app deyli-port -int 53320`.
 
 ### Code map
 
@@ -39,11 +47,11 @@ Received files go to Files › On My iPhone › Deyli › Received. On a simulat
 
 ### Peer protocol v1
 
-HTTPS with mutual TLS 1.3; each device has a self-signed P-256 certificate, identified by the SHA-256 of its DER (the fingerprint). mDNS service `_deyli._tcp`, TXT `v id name emoji fp`.
+HTTPS with mutual TLS 1.3; each device has a self-signed P-256 certificate, identified by the SHA-256 of its DER (the fingerprint). mDNS service `_deyli._tcp`, TXT `v id name emoji fp os` (`os` is the device type, optional).
 
 | Request | Purpose |
 | --- | --- |
-| `GET /v1/info` | Device name, id, platform |
+| `GET /v1/info` | Device name, id, platform (`ios`, `ipados`, `macos`, `windows`, `linux`) |
 | `POST /v1/offers` | File names and sizes, plus the commitment `SHA256("deyli-commit-v1" ‖ rA)` |
 | `POST /v1/offers/:id/reveal` | Sender reveals rA after getting rB; both show the code |
 | `GET /v1/offers/:id` | State; after accept, a bearer token and the chunks already held (resume) |
@@ -226,7 +234,7 @@ Fixed set, available in both modes. Light mode uses darker shades for text.
 - 00 Display: Dark/Light switch, accent swatches, per device
 - Settings width capped at 1000px (web) / 900pt (iOS); one-column forms when narrow
 
-Proposed for Deyli:
+Proposed for fileER:
 
 - Navigation: Devices, Transfers, History | Settings
 - Top bar: device name and emoji

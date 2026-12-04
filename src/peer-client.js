@@ -1,4 +1,4 @@
-// HTTPS client for talking to another Deyli app. Presents this device's certificate and checks the peer's
+// HTTPS client for talking to another fileER app. Presents this device's certificate and checks the peer's
 // certificate fingerprint on every response (pinned, or learned from /v1/info and then bound by the comparison code).
 import https from 'node:https';
 import { normalizeFingerprint } from './protocol.js';
@@ -37,4 +37,4 @@ export function splitAddress(address) {
   if (parts.length > 2) return [value, 53317]; // bare IPv6
   return [parts[0], Number(parts[1]) || 53317];
 }
-const networkMessage = error => ({ ECONNREFUSED: 'Connection refused. Is Deyli running on that device?', EHOSTUNREACH: 'Device unreachable on this network.', ETIMEDOUT: 'Connection timed out.', ECONNRESET: 'Connection was reset.', ENOTFOUND: 'Address not found.' })[error.code] || error.message;
+const networkMessage = error => ({ ECONNREFUSED: 'Connection refused. Is fileER running on that device?', EHOSTUNREACH: 'Device unreachable on this network.', ETIMEDOUT: 'Connection timed out.', ECONNRESET: 'Connection was reset.', ENOTFOUND: 'Address not found.' })[error.code] || error.message;

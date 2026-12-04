@@ -2,17 +2,17 @@
 
 import { useEffect, useState } from 'react';
 
-export const APP_NAME = 'Deyli';
+export const APP_NAME = 'fileER';
 
-// The Deyli mark (an arrow into a "D"), single colour so the tile can follow the theme and accent.
+// The fileER mark (an "E" whose middle bar is an arrow), single colour so the tile can follow the theme and accent.
 export function BrandIcon({ className = '' }) {
   return <svg className={`brand-icon ${className}`.trim()} viewBox="0 0 1024 1024" fill="none" stroke="currentColor" strokeWidth="88" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-    <path className="dl-d" d="M352 232H492C668 232 792 346 792 512S668 792 492 792H352" pathLength="1" />
-    <path className="dl-arrow" d="M192 512H576M464 396L580 512L464 628" />
+    <path className="dl-d" d="M672 248H256V776H672" pathLength="1" />
+    <path className="dl-arrow" d="M256 512H768M656 400L768 512L656 624" />
   </svg>;
 }
 
-// Opening animation: the D draws, the arrow slides in, then the overlay fades. Never blocks clicks; skipped for reduced motion.
+// Opening animation: the E draws, the arrow slides out, then the overlay fades. Never blocks clicks; skipped for reduced motion.
 export function Splash() {
   const [phase, setPhase] = useState('in');
   useEffect(() => {

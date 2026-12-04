@@ -1,6 +1,6 @@
 import './globals.css';
 
-export const metadata = { title: 'Deyli', description: 'File sharing over a local network.', icons: { icon: '/favicon.svg' } };
+export const metadata = { title: 'fileER', description: 'File sharing over a local network.', icons: { icon: '/favicon.svg' } };
 export const viewport = { width: 'device-width', initialScale: 1, themeColor: '#101317' };
 
 export default function RootLayout({ children }) {

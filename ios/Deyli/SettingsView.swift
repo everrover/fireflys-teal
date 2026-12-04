@@ -34,8 +34,8 @@ struct SettingsView: View {
             panel("04", "Receiving and staging", "FILES APP") {
                 VStack(alignment: .leading, spacing: 10) {
                     FieldLabel(text: "Received files")
-                    Text("Files › On My iPhone › Deyli › Received").font(Fonts.mono(12)).foregroundStyle(palette.ink)
-                    Hint(text: "Partial files stay in a private app folder that is excluded from backup and not purged by iOS. They move into Received only after every chunk is verified. Existing files are never overwritten. Abandoned partials are deleted after 7 days. Files are not opened automatically and are not encrypted at rest by Deyli.")
+                    Text(DeviceKind.receivedLocation).font(Fonts.mono(12)).foregroundStyle(palette.ink)
+                    Hint(text: "Partial files stay in a private app folder that is excluded from backup and not purged by iOS. They move into Received only after every chunk is verified. Existing files are never overwritten. Abandoned partials are deleted after 7 days. Files are not opened automatically and are not encrypted at rest by fileER.")
                     Hint(text: "Free space: \(formatBytes(model.freeSpace()))")
                 }
             }

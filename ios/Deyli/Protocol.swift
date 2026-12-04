@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-/// Deyli protocol v1 primitives. Mirrors src/protocol.js; the shared vectors in protocol/vectors.json are checked by DeyliTests.
+/// fileER protocol v1 primitives. Mirrors src/protocol.js; the shared vectors in protocol/vectors.json are checked by DeyliTests.
 enum DeyliProtocol {
     static let version = 1
     static let chunkSize = 8 * 1024 * 1024

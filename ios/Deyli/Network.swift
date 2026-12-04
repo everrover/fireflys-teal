@@ -153,7 +153,7 @@ final class PeerServer {
         let parameters = NWParameters(tls: tls, tcp: NWProtocolTCP.Options())
         func make(_ port: NWEndpoint.Port) -> NWListener? { try? NWListener(using: parameters, on: port) }
         guard let listener = make(NWEndpoint.Port(rawValue: preferredPort) ?? .any) ?? make(.any) else { onState?("error", "Could not open a receiving port."); return }
-        if advertise { listener.service = NWListener.Service(name: "\(txt["name"] ?? "Deyli") \(txt["id"]?.prefix(4) ?? "")", type: DeyliProtocol.serviceType, domain: nil, txtRecord: NWTXTRecord(txt)) }
+        if advertise { listener.service = NWListener.Service(name: "\(txt["name"] ?? "fileER") \(txt["id"]?.prefix(4) ?? "")", type: DeyliProtocol.serviceType, domain: nil, txtRecord: NWTXTRecord(txt)) }
         listener.newConnectionHandler = { connection in PeerConnection(connection, handler: handler).start() }
         listener.stateUpdateHandler = { [weak self, weak listener] state in
             switch state {
@@ -161,7 +161,7 @@ final class PeerServer {
             case .failed(let error):
                 if case .posix(let code) = error, code == .EADDRINUSE, preferredPort != 0 { self?.start(identity: identity, preferredPort: 0, txt: txt, handler: handler, advertise: advertise) }
                 else { self?.onState?("error", error.localizedDescription) }
-            case .waiting(let error): self?.onState?("waiting", "\(error.localizedDescription). Allow Local Network access for Deyli in Settings.")
+            case .waiting(let error): self?.onState?("waiting", "\(error.localizedDescription). Allow Local Network access for fileER in Settings.")
             default: break
             }
         }
@@ -236,7 +236,7 @@ final class PeerClient: NSObject, URLSessionTaskDelegate {
 
     static func networkMessage(_ error: URLError) -> String {
         switch error.code {
-        case .cannotConnectToHost: "Connection refused. Is Deyli running on that device?"
+        case .cannotConnectToHost: "Connection refused. Is fileER running on that device?"
         case .timedOut: "The device did not answer in time."
         case .notConnectedToInternet, .networkConnectionLost: "The network connection was lost."
         case .cannotFindHost: "Address not found."
@@ -248,7 +248,7 @@ final class PeerClient: NSObject, URLSessionTaskDelegate {
 // MARK: - Discovery (Bonjour). mDNS data is untrusted: it only suggests an address.
 
 struct NearbyService: Equatable {
-    var id: String, name: String, emoji: String, fingerprint: String, protocolVersion: Int, address: String
+    var id: String, name: String, emoji: String, fingerprint: String, protocolVersion: Int, address: String, platform: String = ""
 }
 
 final class Discovery {
@@ -273,7 +273,7 @@ final class Discovery {
         for result in results {
             guard case .bonjour(let txt) = result.metadata, let id = txt["id"], id != ownId else { continue }
             ids.insert(id)
-            let base = NearbyService(id: String(id.prefix(64)), name: String((txt["name"] ?? "Device").prefix(60)), emoji: String((txt["emoji"] ?? "📡").prefix(8)), fingerprint: txt["fp"] ?? "", protocolVersion: Int(txt["v"] ?? "") ?? 0, address: found[id]?.address ?? "")
+            let base = NearbyService(id: String(id.prefix(64)), name: String((txt["name"] ?? "Device").prefix(60)), emoji: String((txt["emoji"] ?? "📡").prefix(8)), fingerprint: txt["fp"] ?? "", protocolVersion: Int(txt["v"] ?? "") ?? 0, address: found[id]?.address ?? "", platform: String((txt["os"] ?? "").prefix(16)))
             if found[id]?.address.isEmpty ?? true, resolving[id] == nil { resolve(result.endpoint, base) } else { found[id] = base; publish() }
         }
         for id in found.keys where !ids.contains(id) { found[id] = nil }
