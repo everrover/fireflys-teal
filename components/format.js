@@ -22,3 +22,5 @@ export const STATE_LABEL = {
   failed: 'Failed', rejected: 'Declined', cancelled: 'Cancelled', verifying: 'Verifying', 'awaiting-user': 'Needs your answer', accepted: 'Receiving', expired: 'Expired',
 };
 export const stateTone = state => ['completed'].includes(state) ? 'ok' : ['failed', 'rejected', 'cancelled', 'expired', 'partial', 'interrupted'].includes(state) ? 'danger' : 'accent';
+// Device type from /v1/info `platform` or the TXT key `os`.
+export const DEVICE_KIND = { ios: ['📱', 'iPhone'], ipados: ['📱', 'iPad'], android: ['📱', 'Android'], macos: ['💻', 'Mac'], windows: ['🖥', 'Windows PC'], linux: ['🖥', 'Linux'] };

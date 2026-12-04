@@ -2,17 +2,20 @@
   "name": "deyli",
   "version": "0.1.0",
   "private": true,
-  "description": "Deyli: local network file sharing. Desktop host (Next.js on local Node.js) and guest pages.",
+  "description": "fileER (wire name Deyli): local network file sharing. Desktop host (Next.js + React on local Node.js, packaged with Electron for Windows) and guest pages.",
   "type": "module",
   "engines": {
     "node": ">=24"
   },
   "scripts": {
     "dev": "next dev --hostname 127.0.0.1 --port 3003",
+    "dev:b": "node scripts/dev-b.mjs",
     "build": "next build",
     "start": "next start --hostname 127.0.0.1 --port 3003",
     "test": "node --test test/*.test.js",
-    "dev:b": "DEYLI_DIST_DIR=.next-b DEYLI_DATA_DIR=./data-b DEYLI_PEER_PORT=53318 DEYLI_DESTINATION=./data-b/received next dev --hostname 127.0.0.1 --port 3004"
+    "desktop": "electron .",
+    "desktop:build": "node scripts/build-desktop.mjs",
+    "desktop:dir": "node scripts/build-desktop.mjs --dir"
   },
   "dependencies": {
     "bonjour-service": "^1.4.4",
@@ -20,5 +23,58 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "selfsigned": "^5.5.0"
+  },
+  "main": "desktop/main.cjs",
+  "author": "fileER",
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "local.deyli.desktop",
+    "productName": "fileER",
+    "executableName": "fileER",
+    "copyright": "fileER",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "desktop/**",
+      "package.json",
+      "!node_modules/**"
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "icon": "desktop/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": true,
+      "allowToChangeInstallationDirectory": true,
+      "include": "desktop/installer.nsh",
+      "createDesktopShortcut": true,
+      "shortcutName": "fileER",
+      "artifactName": "fileER-Setup-${version}-${arch}.${ext}"
+    },
+    "mac": {
+      "target": "dmg",
+      "icon": "desktop/icon.png",
+      "category": "public.app-category.utilities"
+    },
+    "linux": {
+      "target": "AppImage",
+      "icon": "desktop/icon.png",
+      "category": "Network"
+    },
+    "afterPack": "./desktop/after-pack.cjs"
   }
 }

@@ -19,6 +19,9 @@ export function SendDialog({ app, device, onClose }) {
   const open = async target => { try { const result = await api(`/api/browse${target ? `?path=${encodeURIComponent(target)}` : ''}`); setListing(result); setPathInput(result.path); setError(''); } catch (failure) { setError(failure.message); } };
   useEffect(() => { void open(''); }, []);
   const toggle = entry => setSelected(list => list.some(item => item.path === entry.path) ? list.filter(item => item.path !== entry.path) : [...list, entry]);
+  // Inside the Windows/desktop app (Electron), the system file dialogs are available too.
+  const native = typeof window !== 'undefined' ? window.fileer : null;
+  const pickNative = async folders => { try { const picked = await native.pick({ folders }); setSelected(list => [...list, ...picked.filter(entry => !list.some(item => item.path === entry.path))]); } catch (failure) { setError(failure.message); } };
   const send = async () => {
     try { await api('/api/send', { method: 'POST', body: { device: device.key, paths: selected.map(item => item.path) } }); onClose(); location.hash = 'transfers'; app.notify('Offer sent. Read the code to the receiver.'); await app.refresh(); }
     catch (failure) { setError(failure.message); }
@@ -31,6 +34,10 @@ export function SendDialog({ app, device, onClose }) {
       <button type="submit" className="btn small">Go</button>
       <button type="button" className="btn small" onClick={() => open(listing?.home)}>Home</button>
     </form>
+    {(native || listing?.drives?.length > 0) && <div className="actions" style={{ marginBottom: 10 }}>
+      {native && <><button type="button" className="btn small" onClick={() => pickNative(false)}>Choose files…</button><button type="button" className="btn small" onClick={() => pickNative(true)}>Choose folder…</button></>}
+      {listing?.drives?.map(drive => <button type="button" key={drive} className="btn small text" onClick={() => open(drive)}>{drive}</button>)}
+    </div>}
     <div className="picker" role="list">{!listing ? <div className="loading">LOADING…</div> : !listing.entries.length ? <p className="empty-inline" style={{ padding: 12 }}>This folder is empty.</p> : listing.entries.map(entry => {
       const checked = selected.some(item => item.path === entry.path);
       return <div className="picker-row" role="listitem" key={entry.path}>
