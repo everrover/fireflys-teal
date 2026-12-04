@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { BusyButton, Empty, Heading } from './ui.js';
-import { api, shortFingerprint } from './format.js';
+import { DEVICE_KIND, api, shortFingerprint } from './format.js';
 
 function DeviceCard({ device, app }) {
   const blocked = device.keyChanged || device.protocolMismatch;
@@ -11,6 +11,7 @@ function DeviceCard({ device, app }) {
     <div className="card-tags">
       <span className={`tag ${device.online ? 'ok' : 'dark'}`}>{device.online ? '● Online' : '○ Offline'}</span>
       <span className="tag dark">{device.source === 'manual' ? 'Manual' : 'Nearby'}</span>
+      {DEVICE_KIND[device.platform] && <span className="tag dark" title="Device type">{DEVICE_KIND[device.platform][1]}</span>}
       {device.paired && <span className="tag accent">✓ Paired</span>}
       {device.keyChanged && <span className="tag danger">Key changed · blocked</span>}
       {device.protocolMismatch && <span className="tag danger">Protocol v{device.protocol}</span>}

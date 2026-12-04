@@ -25,6 +25,11 @@ async function moveInto(from, to) {
     await fsp.rm(from, { force: true });
   }
 }
+// Device type for /v1/info and the TXT key `os`: windows, macos or linux (Android and iOS apps send their own).
+export const PLATFORM = { win32: 'windows', darwin: 'macos' }[process.platform] || 'linux';
+export const normalizePlatform = raw => { const value = String(raw || '').toLowerCase(); return ({ win32: 'windows', darwin: 'macos', mac: 'macos' })[value] || (['windows', 'macos', 'linux', 'ios', 'ipados', 'android'].includes(value) ? value : value ? 'linux' : ''); };
+// "~", "~/x" or "~\x" (Windows) means the home folder.
+const expandHome = value => String(value).replace(/^~(?=$|[\\/])/, os.homedir());
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const sha = value => createHash('sha256').update(value).digest('hex');
 const sameSecret = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && timingSafeEqual(x, y); };
@@ -103,7 +108,7 @@ export class Engine {
     }
   }
 
-  info() { return { protocol: PROTOCOL_VERSION, id: this.identity.id, name: this.identity.name, emoji: this.identity.emoji, fingerprint: this.identity.fingerprint, platform: process.platform }; }
+  info() { return { protocol: PROTOCOL_VERSION, id: this.identity.id, name: this.identity.name, emoji: this.identity.emoji, fingerprint: this.identity.fingerprint, platform: PLATFORM }; }
 
   rateLimited(peer) {
     const recent = [...(this.failures.get(peer.fingerprint) || []), ...(this.failures.get(peer.address) || [])].filter(time => now() - time < FAIL_WINDOW);
@@ -454,7 +459,7 @@ export class Engine {
     if (!this.settings.discovery || this.status.peer !== 'listening') { this.status.discovery = 'off'; return; }
     try {
       this.bonjour = new Bonjour();
-      this.bonjour.publish({ name: `${this.identity.name} ${this.identity.id.slice(0, 4)}`, type: SERVICE_TYPE, port: this.settings.peerPort, txt: { v: String(PROTOCOL_VERSION), id: this.identity.id, name: this.identity.name, emoji: this.identity.emoji, fp: this.identity.fingerprint } });
+      this.bonjour.publish({ name: `${this.identity.name} ${this.identity.id.slice(0, 4)}`, type: SERVICE_TYPE, port: this.settings.peerPort, txt: { v: String(PROTOCOL_VERSION), id: this.identity.id, name: this.identity.name, emoji: this.identity.emoji, fp: this.identity.fingerprint, os: PLATFORM } });
       this.browser = this.bonjour.find({ type: SERVICE_TYPE });
       // mDNS data is untrusted: it only suggests an address; keys are checked over TLS and by the comparison code.
       this.browser.on('up', service => {
@@ -463,7 +468,7 @@ export class Engine {
         const v4 = (service.addresses || []).filter(address => /^\d+\.\d+\.\d+\.\d+$/.test(address));
         const ipv4 = v4.find(address => !address.startsWith('127.')) || v4[0] || service.referer?.address;
         if (!ipv4) return;
-        this.discovered.set(id, { id, name: String(txt.name || service.name).slice(0, 60), emoji: String(txt.emoji || '📡').slice(0, 8), fingerprint: String(txt.fp || ''), address: `${ipv4}:${service.port}`, protocol: Number(txt.v) || 0, source: 'nearby', lastSeen: now() });
+        this.discovered.set(id, { id, name: String(txt.name || service.name).slice(0, 60), emoji: String(txt.emoji || '📡').slice(0, 8), fingerprint: String(txt.fp || ''), address: `${ipv4}:${service.port}`, protocol: Number(txt.v) || 0, platform: normalizePlatform(txt.os), source: 'nearby', lastSeen: now() });
         this.touch();
       });
       this.browser.on('down', service => { const id = service.txt?.id; if (id && this.discovered.delete(id)) this.touch(); });
@@ -481,7 +486,7 @@ export class Engine {
     await Promise.all(this.settings.manualDevices.map(async address => {
       try {
         const { data, fingerprint } = await this.client.request(address, 'GET', '/v1/info', { timeout: 4000 });
-        this.manual.set(address, { id: data.id, name: data.name, emoji: data.emoji, fingerprint, protocol: data.protocol, address, online: true, lastSeen: now() });
+        this.manual.set(address, { id: data.id, name: data.name, emoji: data.emoji, fingerprint, protocol: data.protocol, platform: normalizePlatform(data.platform), address, online: true, lastSeen: now() });
       } catch (error) { this.manual.set(address, { ...(this.manual.get(address) || {}), address, online: false, error: error.message }); }
     }));
     this.touch();
@@ -511,10 +516,10 @@ export class Engine {
   updateSettings(patch) {
     const before = this.settings;
     const next = { ...before };
-    if (patch.destination !== undefined) { const value = path.resolve(String(patch.destination).replace(/^~(?=$|\/)/, os.homedir())); fs.mkdirSync(value, { recursive: true }); fs.accessSync(value, fs.constants.W_OK); next.destination = value; }
+    if (patch.destination !== undefined) { const value = path.resolve(expandHome(patch.destination)); fs.mkdirSync(value, { recursive: true }); fs.accessSync(value, fs.constants.W_OK); next.destination = value; }
     if (patch.staging !== undefined) {
       const raw = String(patch.staging).trim();
-      const value = raw ? path.resolve(raw.replace(/^~(?=$|\/)/, os.homedir())) : '';
+      const value = raw ? path.resolve(expandHome(raw)) : '';
       if (value !== before.staging && [...this.incoming.values()].some(offer => offer.state === 'accepted')) throw new Error('Finish or cancel the files being received before changing the staging folder.');
       if (value) { fs.mkdirSync(value, { recursive: true }); fs.accessSync(value, fs.constants.W_OK); }
       next.staging = value;
@@ -550,16 +555,16 @@ export class Engine {
   }
 
   async browse(target) {
-    const dir = path.resolve(String(target || os.homedir()).replace(/^~(?=$|\/)/, os.homedir()));
+    const dir = path.resolve(expandHome(target || os.homedir()));
     const entries = [];
     for (const dirent of await fsp.readdir(dir, { withFileTypes: true })) {
-      if (dirent.name.startsWith('.') || dirent.isSymbolicLink()) continue;
+      if (dirent.name.startsWith('.') || dirent.isSymbolicLink() || WINDOWS_SYSTEM.test(dirent.name)) continue;
       const full = path.join(dir, dirent.name);
       if (dirent.isDirectory()) entries.push({ name: dirent.name, path: full, dir: true });
       else if (dirent.isFile()) { const stat = await fsp.stat(full).catch(() => null); if (stat) entries.push({ name: dirent.name, path: full, dir: false, size: stat.size }); }
     }
     entries.sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name));
-    return { path: dir, parent: path.dirname(dir) === dir ? null : path.dirname(dir), home: os.homedir(), entries: entries.slice(0, 2000) };
+    return { path: dir, parent: path.dirname(dir) === dir ? null : path.dirname(dir), home: os.homedir(), drives: windowsDrives(), entries: entries.slice(0, 2000) };
   }
 
   snapshot() {
@@ -568,7 +573,7 @@ export class Engine {
     const inc = [...this.incoming.values()].map(item => ({ id: item.id, direction: 'in', peer: { name: item.sender.name, emoji: item.sender.emoji, address: item.address, fingerprint: item.senderFingerprint, paired: Boolean(this.paired[item.sender.id]) }, state: item.state, error: item.error, resume: item.resume, stalled: item.state === 'accepted' && now() - item.lastChunkAt > 60000, totalBytes: item.totalBytes, doneBytes: item.doneBytes, speed: speed(item), createdAt: item.createdAt, updatedAt: item.updatedAt, files: item.files.slice(0, 200).map(file => ({ path: file.path, size: file.size, state: file.state, error: file.error })), fileCount: item.files.length, freeBytes: freeSpace(this.settings.destination) }));
     return {
       version: this.version,
-      me: { id: this.identity.id, name: this.identity.name, emoji: this.identity.emoji, fingerprint: this.identity.fingerprint, addresses: localAddresses(), port: this.settings.peerPort, platform: process.platform },
+      me: { id: this.identity.id, name: this.identity.name, emoji: this.identity.emoji, fingerprint: this.identity.fingerprint, addresses: localAddresses(), port: this.settings.peerPort, platform: PLATFORM },
       status: this.status, settings: this.settings, devices: this.devices(), paired: Object.values(this.paired),
       transfers: [...inc, ...out].sort((a, b) => b.createdAt - a.createdAt), history: this.history, chunkSize: CHUNK_SIZE, protocol: PROTOCOL_VERSION,
     };
@@ -597,6 +602,12 @@ function readJson(req) {
     req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); } catch { reject(new HttpError(400, 'Invalid JSON.')); } });
     req.on('error', reject);
   });
+}
+// Windows: system folders that are hidden in Explorer, and the drive letters that exist (C:\, D:\ …) for the folder picker.
+const WINDOWS_SYSTEM = process.platform === 'win32' ? /^(\$.*|System Volume Information|desktop\.ini|thumbs\.db|ntuser\..*|NTUSER\..*)$/i : /^$/;
+function windowsDrives() {
+  if (process.platform !== 'win32') return [];
+  return 'CDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(letter => `${letter}:\\`).filter(drive => { try { fs.accessSync(drive); return true; } catch { return false; } });
 }
 function freeSpace(dir) { try { const stats = fs.statfsSync(dir); return stats.bavail * stats.bsize; } catch { return null; } }
 function localAddresses() { return Object.values(os.networkInterfaces()).flat().filter(item => item && item.family === 'IPv4' && !item.internal).map(item => item.address); }

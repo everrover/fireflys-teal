@@ -62,7 +62,7 @@ enum DeviceKind {
         switch raw.lowercased() {
         case "darwin", "mac", "macos": "macos"
         case "win32", "windows": "windows"
-        case "ios", "ipados", "linux", "?": raw.lowercased()
+        case "ios", "ipados", "android", "linux", "?": raw.lowercased()
         default: raw.isEmpty ? "" : "linux"
         }
     }
@@ -78,6 +78,7 @@ enum DeviceKind {
         switch platform {
         case "ios": "iphone"
         case "ipados": "ipad"
+        case "android": "candybarphone"
         case "macos": "laptopcomputer"
         case "windows": "pc"
         case "linux": "desktopcomputer"
@@ -88,6 +89,7 @@ enum DeviceKind {
         switch platform {
         case "ios": "iPhone"
         case "ipados": "iPad"
+        case "android": "Android"
         case "macos": "Mac"
         case "windows": "Windows PC"
         case "linux": "Linux computer"

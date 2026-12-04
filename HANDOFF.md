@@ -4,15 +4,17 @@ Notes for picking this project up on another machine (or in a new Claude session
 
 ## Where things stand
 
-- **Desktop host** (Next.js 16 + Node 24, `src/`, `app/`, `components/`): working. Local web UI on `localhost:3003`, peer server on `53317`. 11 Node tests pass (`npm test`).
+- **Desktop host** (Next.js 16 + Node 24, `src/`, `app/`, `components/`): working on macOS and Windows. Local web UI on `localhost:3003`, peer server on `53317`. 13 Node tests pass on Windows (`npm test`).
+- **Windows app** (`desktop/`, Electron 45 = Node 24.23): working. `npm run desktop:dir` builds `release/win-unpacked/fileER.exe`; checked on Windows 11: engine starts, mDNS discovery finds and is found by another instance (TXT `os=windows`), a 19 MB folder arrived byte-identical. The NSIS installer (`npm run desktop:build`, firewall rule) has not been run yet.
+- **Android** (`android/`, Kotlin + Compose): builds, 6 protocol tests pass (`./gradlew test`). Checked on an Android 16 emulator against the Windows desktop: mutual TLS with the Keystore key works in both roles, a folder desktop→phone and a 9 MB file phone→desktop arrived byte-identical, both with the code check. Not yet checked: NSD discovery on a real Wi-Fi network (the emulator sits behind NAT, so devices were added by address), iOS↔Android, resume, the share sheet from another app.
 - **iOS / iPadOS** (`ios/`, SwiftUI, XcodeGen): working. Sent and received with the desktop in both directions, hashes matched. 5 XCTest protocol tests.
 - **Mac** (same SwiftUI app via Mac Catalyst): builds and starts. Screens after the first-run intro have not been checked by hand.
-- **Not built:** Android, browser guests, QR verification, Windows installer.
+- **Not built:** browser guests, QR verification.
 
 ## Decisions to keep
 
 - **The product is called fileER, but wire names stay "Deyli".** `_deyli._tcp`, `X-Deyli-Sha256`, the `deyli-commit-v1` / `deyli-code-v1` hash labels, `DEYLI_*` env vars, the `.deyli-staging` folder, the iOS bundle id `local.deyli.app` and the keychain label. Changing any of them breaks compatibility with existing installs, the shared test vectors, or each device's saved key (a new key looks like an impostor to paired devices). Rename them only as one deliberate protocol version bump.
-- **Device type** is the optional TXT key `os` and `platform` in `GET /v1/info`, one of `ios`, `ipados`, `macos`, `windows`, `linux`. Android should send `android` (and the iOS/desktop UIs need an Android icon and label added: `DeviceKind` in `ios/Deyli/Brand.swift`, device cards in `components/devices.js`).
+- **Device type** is the optional TXT key `os` and `platform` in `GET /v1/info`, one of `ios`, `ipados`, `android`, `macos`, `windows`, `linux`. The desktop now sends `windows`/`macos`/`linux` (it used to send Node's raw `win32`/`darwin`, which the iOS app still accepts) and publishes `os` in its TXT record. Android sends `android`; iOS (`DeviceKind`) and the web device cards show it.
 - **Every share needs the 4-digit code check, resumes included.** No auto-accept, even for paired devices. Paired = key pinned, not trusted to skip the code.
 - **Staging** always lives in a `.deyli-staging` subfolder of the chosen folder, so the 7-day cleanup can never delete user files.
 
@@ -24,19 +26,40 @@ Notes for picking this project up on another machine (or in a new Claude session
 - **iOS Simulator shares the Mac's network,** so it collides with a desktop on 53317. Give it its own port: `xcrun simctl spawn booted defaults write local.deyli.app deyli-port -int 53320`. Its Bonjour browsing can take ~35 s after a relaunch.
 - **App icon PNG** must be opaque and rendered properly; an earlier SVG conversion produced a solid black square.
 
-## Windows next steps
+## Windows: done and still open
 
-1. Install Git, Node 24 and the Claude desktop app, then `git clone https://github.com/everrover/fireflys-teal.git`, `npm install`, `npm test`, `npm run dev`.
-2. `npm run dev:b` uses POSIX `VAR=value` syntax and will not run in PowerShell or cmd. Use `cross-env` or a small Node launcher for the second instance.
-3. Check path handling on Windows: `~` expansion and folder browsing in `src/engine.js` assume `/` separators; received file names must also drop characters Windows forbids (`<>:"/\|?*`, trailing dots and spaces, reserved names like `CON`).
-4. Allow the peer port through Windows Defender Firewall on private networks, and check mDNS discovery with an iPhone and a Mac on the same Wi-Fi.
-5. Package it: choose an installer approach (for example Electron or a Node bundle with a tray icon) that starts the engine and opens the UI.
+Done: `npm run dev:b` is a Node launcher (`scripts/dev-b.mjs`); `~\` expansion; the folder picker hides Windows system folders and lists drives; received names already drop forbidden characters and reserved names (`safeSegments`, covered by the shared vectors); Electron packaging with tray, notifications and native pickers; NSIS installer with a firewall rule.
 
-## Android next steps
+How the app is put together: `scripts/build-desktop.mjs` runs `next build` with `FILEER_STANDALONE=1` (turns on `output: 'standalone'` in `next.config.mjs`), copies `public/` and `.next/static`, and deletes everything else the tracer copied (it copies the whole repo because `src/store.js` resolves from `process.cwd()`). electron-builder's `extraResources` silently drops `node_modules`, so `desktop/after-pack.cjs` copies the server into `resources/server` instead. `desktop/main.cjs` forks `server.js` with `utilityProcess` (no `ELECTRON_RUN_AS_NODE` fuse needed), picks the first free UI port from 3003, and sets `DEYLI_DATA_DIR` to `%APPDATA%\fileER\data`.
 
-1. New Kotlin app (Android Studio works on Mac or Windows), in an `android/` folder; `.gitignore` already covers Android build output.
-2. Implement protocol v1 exactly: HTTPS with mutual TLS 1.3, self-signed P-256 certificate, fingerprint = SHA-256 of the DER certificate, commit/reveal code, 8 MB chunks with `X-Deyli-Sha256`, at most 3 parallel streams, resume by re-offering the same share id.
-3. Pass the shared vectors in `protocol/vectors.json` first (the same file the Node and Swift tests use).
-4. Discovery with NSD (`_deyli._tcp`), TXT keys `v id name emoji fp os`, `os=android`.
-5. Store the key in Android Keystore; save received files through MediaStore/Downloads; run long transfers in a foreground service.
-6. Match the theme: tokens in `styles/tokens.css` and `lib/accents.js`, bottom bar on phones, sidebar from 700dp.
+Open:
+1. Run the installer once (`npm run desktop:build`) and confirm the firewall rule appears and another device can connect.
+2. Test with an iPhone and a Mac on the same Wi-Fi, not only two instances on one PC.
+3. Code-sign the installer (SmartScreen warns on unsigned apps).
+4. Start at login (optional): `app.setLoginItemSettings` in `desktop/main.cjs`, behind a setting.
+
+## Android: built, checked on the emulator
+
+What is there (`android/app/src/main/java/local/deyli/app/`):
+- `Protocol.kt` + `src/test/.../ProtocolTest.kt`: reads `protocol/vectors.json` (`org.json` from Maven in unit tests, since Android's is a stub).
+- `Identity.kt`: P-256 key generated in the Android Keystore with a self-signed certificate (`CN=deyli`, 20 years). Id, name and emoji in `files/identity.json`; if either the key or that file is missing both are recreated, so a key never pairs with an old id.
+- `Tls.kt`: one `SSLContext` with a custom key manager (Keystore key) and an accept-any trust manager; the fingerprint is checked by the callers. The client factory forces TLS 1.3 and invalidates cached sessions before each connection (the resumption trap from the Node side).
+- `Network.kt`: hand-written HTTP/1.1 server over `SSLServerSocket` (keep-alive, Content-Length bodies streamed, `wantClientAuth`, 401 without a client certificate) and an `HttpsURLConnection` client.
+- `Discovery.kt`: NsdManager announce + browse, TXT `v id name emoji fp os=android`, resolves one at a time (`registerServiceInfoCallback` on Android 14+).
+- `Engine.kt`: port of `src/engine.js`. Receiving writes chunks straight into **pending MediaStore Downloads entries** (`Download/fileER/<folders>`, `IS_PENDING=1`), so there is no second copy and other apps cannot see partial files; finishing clears `IS_PENDING` and MediaStore renames on a clash. The resume manifest (chunks + entry URI) is in `files/.deyli-staging/<shareId>/`; Android itself deletes pending entries after 7 days, which matches the partial expiry. Sending reads Storage Access Framework URIs (files or a folder tree) and re-checks size and modified time before each chunk.
+- `TransferService.kt`: `dataSync` foreground service with Wi-Fi and wake locks while anything is moving; notification for incoming shares when the app is in the background.
+- `ui/`: Compose screens matching the web/iOS layout (bottom bar on phones, 210dp sidebar from 700dp, numbered settings accordion, same palette and accents).
+
+Toolchain on this Windows machine (no admin, all per-user): JDK 17 in `%USERPROFILE%\.jdks\jdk-17.0.21.1+2`, Android SDK in `%LOCALAPPDATA%\Android\Sdk` (platform 36, build-tools 36, emulator, `google_apis` x86_64 image), Gradle 8.14.3 in `%LOCALAPPDATA%\Programs`. AVD `fileer_test` (Pixel 7). `android/local.properties` points at the SDK and is git-ignored. Build with `JAVA_HOME` set to that JDK: `./gradlew.bat installDebug test`.
+
+Emulator test recipe: the emulator reaches the PC at `10.0.2.2`, so add the desktop by address there (`10.0.2.2:53318` for `npm run dev:b`). For the other direction run `adb forward tcp:53340 tcp:53317` and add `127.0.0.1:53340` on the desktop.
+
+Traps hit:
+- `adb shell am start` with a MediaStore URI cannot grant read access (shell does not own it), so a share-intent test from adb fails with SecurityException. Use the system picker or share from a real app.
+- `local.properties` needs forward slashes (or escaped backslashes) on Windows.
+
+Next steps:
+1. Two real devices on one Wi-Fi: NSD discovery both ways with the desktop and an iPhone.
+2. Resume after turning Wi-Fi off, a multi-GB file, the share sheet from Photos/Files.
+3. Android 15 caps `dataSync` foreground services at 6 hours a day; very long transfers may need another service type.
+4. Not handled yet: receiving while the app process is not running (no persistent listener), choosing another destination than Downloads, QR verification, a release signing key.

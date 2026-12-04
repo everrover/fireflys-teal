@@ -2,7 +2,7 @@
 
 File sharing over a local network or hotspot, for files of many GB. No internet, cloud or account.
 
-**Status:** working desktop host (Next.js on Node.js) and iOS app. Android and browser guests are not built yet.
+**Status:** working desktop host (Next.js + React on Node.js), packaged as a Windows app with Electron, and the iOS app. Android app (Kotlin) builds and sends both ways with the desktop on the emulator; not yet tested on a real phone. Browser guests are not built yet.
 
 Picking this up on another machine, or for Windows and Android? Start with [HANDOFF.md](HANDOFF.md).
 
@@ -15,11 +15,35 @@ npm install
 npm run dev
 ```
 
-A second desktop instance on the same machine, for testing (UI on 3004, peer port 53318, own data in `data-b/`):
+A second desktop instance on the same machine, for testing (UI on 3004, peer port 53318, own data in `data-b/`; works in PowerShell, cmd and bash):
 
 ```bash
 npm run dev:b
 ```
+
+### Windows app
+
+The same React UI and Node engine in an Electron window (`desktop/`): the Next.js standalone server runs in an Electron utility process on 127.0.0.1, the window shows it, closing the window keeps fileER receiving from the tray, and incoming shares raise a Windows notification. The send dialog adds the system file and folder pickers and lists drives.
+
+```bash
+npm run desktop        # run from source (next dev inside Electron)
+npm run desktop:dir    # build release/win-unpacked/fileER.exe
+npm run desktop:build  # build the installer: release/fileER-Setup-<version>-<arch>.exe (x64 and arm64)
+```
+
+The installer is per-machine (asks for admin) so it can add a Windows Defender Firewall rule for fileER.exe on private and domain networks (peer port and mDNS); the uninstaller removes it. On a network Windows marks as Public, allow fileER when Windows asks, or switch the network to Private. Data lives in `%APPDATA%\fileER\data`, received files in `Downloads\fileER`. The installer is unsigned, so SmartScreen warns until it is code-signed. The same commands build a dmg on macOS and an AppImage on Linux (untested).
+
+### Android
+
+Kotlin + Jetpack Compose in `android/` (min Android 10, target 16). Needs JDK 17+ and the Android SDK (Android Studio is simplest: open the `android/` folder). Without Android Studio, create `android/local.properties` with `sdk.dir=C:/path/to/Android/Sdk` (forward slashes).
+
+```bash
+cd android
+./gradlew test          # protocol vectors, the same file the Node and Swift tests use
+./gradlew installDebug  # build and install on a connected phone
+```
+
+Received files go to Downloads › fileER. Send from the Devices screen (files or a whole folder), or share files to fileER from any app.
 
 Tests: `npm test` (protocol vectors and end-to-end transfers between two in-process engines: folder, no overwrite, wrong code, drop and resume, changed key).
 
@@ -41,6 +65,8 @@ To give the Mac build to someone else, set your Apple team in Signing & Capabili
 
 ### Code map
 
+- `desktop/`: Electron shell for Windows (and macOS/Linux): `main.cjs` (server process, window, tray, notifications, file dialogs), `preload.cjs` (`window.fileer` for the UI), `installer.nsh` (firewall rule); built by `scripts/build-desktop.mjs`
+- `android/app/src/main/java/local/deyli/app/`: `Protocol.kt` (vectors-tested), `Identity.kt` (Keystore key), `Tls.kt` and `Network.kt` (mutual TLS 1.3 server and client), `Discovery.kt` (NSD), `Engine.kt` (same state machine), `ui/` (Compose)
 - `src/protocol.js`, `ios/Deyli/Protocol.swift`: commitment, comparison code, chunk math; both checked against `protocol/vectors.json`
 - `src/engine.js`: desktop engine (peer HTTPS server, mDNS, send and receive, staging, resume, pinning)
 - `app/api/[...path]/route.js`: local UI API (localhost only, enforced in `proxy.js`)
@@ -53,7 +79,7 @@ HTTPS with mutual TLS 1.3; each device has a self-signed P-256 certificate, iden
 
 | Request | Purpose |
 | --- | --- |
-| `GET /v1/info` | Device name, id, platform (`ios`, `ipados`, `macos`, `windows`, `linux`) |
+| `GET /v1/info` | Device name, id, platform (`ios`, `ipados`, `android`, `macos`, `windows`, `linux`) |
 | `POST /v1/offers` | File names and sizes, plus the commitment `SHA256("deyli-commit-v1" ‖ rA)` |
 | `POST /v1/offers/:id/reveal` | Sender reveals rA after getting rB; both show the code |
 | `GET /v1/offers/:id` | State; after accept, a bearer token and the chunks already held (resume) |
@@ -67,7 +93,7 @@ Code: `SHA256("deyli-code-v1" ‖ rA ‖ rB ‖ fpSender ‖ fpReceiver)`, first
 - Push only; no browsing or pulling from the other device
 - Source files are not locked; a file changed during sending fails its chunk hash on the receiver
 - No bundling of many tiny files; no FAT32 4 GB split
-- QR verification, browser guests and Android are not built
+- QR verification and browser guests are not built; the Android app has only been tested on the emulator
 - iOS stops receiving when the app is in the background
 - Tested with two desktop instances and the iOS simulator on one Mac, plus a 20 MB drop-and-resume test; not yet on separate machines or with multi-GB files
 
@@ -180,7 +206,7 @@ Plain HTTP is readable and alterable by others on the network. Trusted networks 
 | Web | Next.js (static export for guest pages served by apps) |
 | iPhone, iPad | Swift (SwiftUI) |
 | Android | Kotlin |
-| Windows, macOS, Linux | Next.js on local Node.js (UI in the browser at localhost) |
+| Windows, macOS, Linux | Next.js + React on local Node.js, in an Electron window (or the browser at localhost) |
 
 Protocol is a standalone spec with shared test cases. iOS builds need a Mac and Apple developer signing.
 
@@ -247,10 +273,11 @@ Proposed for fileER:
 
 - [x] Core: two desktops, manual IP, resume (20 GB over a real network drop not yet tested)
 - [x] Discovery and security
-- [ ] Android
+- [ ] Android (builds; both directions checked on the emulator; real-device and NSD test still open)
 - [ ] Browser guest
 - [x] iOS
-- [ ] Polish: folders, queue, history, installers
+- [x] Windows app and installer (Electron)
+- [ ] Polish: folders, queue, history, signed installers
 
 Early spikes: iOS background limits; TLS library exposes the peer's self-signed certificate on both sides.
 
