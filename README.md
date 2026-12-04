@@ -4,7 +4,7 @@ File sharing over a local network or hotspot, for files of many GB. No internet,
 
 **Status:** working desktop host (Next.js + React on Node.js), packaged as a Windows app with Electron, and the iOS app. Android app (Kotlin) builds and sends both ways with the desktop on the emulator; not yet tested on a real phone. Browser guests are not built yet.
 
-Picking this up on another machine, or for Windows and Android? Start with [HANDOFF.md](HANDOFF.md).
+Using it: [USER_GUIDE.md](USER_GUIDE.md). Something broken: [TROUBLESHOOTING.md](TROUBLESHOOTING.md). Picking this up on another machine, or for Windows and Android? Start with [HANDOFF.md](HANDOFF.md).
 
 ## Running
 
@@ -55,6 +55,14 @@ cd ios && xcodegen && open Deyli.xcodeproj
 
 Received files go to Files › On My iPhone › fileER › Received.
 
+Release build for iPhone and iPad (archive + signed `.ipa` in `ios/build/release/export/`; `INSTALL=1` also installs it on the connected device):
+
+```bash
+DEVELOPMENT_TEAM=<team id> ios/scripts/build-release.sh
+```
+
+`METHOD` picks the export: `debugging` (default; the only one a free Personal Team can use, profiles expire after 7 days and run only on registered devices), `release-testing` (Ad Hoc) or `app-store-connect` (TestFlight / App Store), both need a paid Apple Developer account.
+
 MacBook: the same SwiftUI app runs natively on macOS 14+ through Mac Catalyst (sidebar layout, sandboxed, saves to `~/Downloads/fileER`). In Xcode pick the **My Mac (Mac Catalyst)** destination, or:
 
 ```bash
@@ -79,21 +87,24 @@ HTTPS with mutual TLS 1.3; each device has a self-signed P-256 certificate, iden
 
 | Request | Purpose |
 | --- | --- |
-| `GET /v1/info` | Device name, id, platform (`ios`, `ipados`, `android`, `macos`, `windows`, `linux`) |
-| `POST /v1/offers` | File names and sizes, plus the commitment `SHA256("deyli-commit-v1" ‖ rA)` |
-| `POST /v1/offers/:id/reveal` | Sender reveals rA after getting rB; both show the code |
+| `GET /v1/info` | Device name, id, platform (`ios`, `ipados`, `android`, `macos`, `windows`, `linux`), and `features` (`["text","qr"]` on desktop and iOS; a missing list means files only) |
+| `POST /v1/offers` | File names and sizes, plus the commitment `SHA256("deyli-commit-v1" ‖ rA)`. A text message is an offer with `kind: "text"`, `text` (up to 65,536 UTF-16 code units) and no files; the receiver shows it only after the check, and the offer goes straight to `completed` on accept |
+| `POST /v1/offers/:id/reveal` | Sender reveals rA after getting rB; both show the code. The desktop answers `codeNeeded: false` when the 5-minute window below applies (optional field; other senders may ignore it) |
 | `GET /v1/offers/:id` | State; after accept, a bearer token and the chunks already held (resume) |
 | `PUT /v1/offers/:id/files/:fid/chunks/:i` | 8 MB chunk, `X-Deyli-Sha256` header |
 | `POST …/files/:fid/finish`, `POST /v1/offers/:id/cancel`, `…/abort` | End of file, cancel |
 
-Code: `SHA256("deyli-code-v1" ‖ rA ‖ rB ‖ fpSender ‖ fpReceiver)`, first 4 bytes as a big-endian integer, mod 10000. Resume re-offers the same share id and needs a new code check. Three wrong codes in 10 minutes pause offers from that device.
+Code: `SHA256("deyli-code-v1" ‖ rA ‖ rB ‖ fpSender ‖ fpReceiver)`, first 4 bytes as a big-endian integer, mod 10000. Resume re-offers the same share id and needs a new code check. After the receiver types a correct code, further shares from the same device id with the same pinned key need only an Accept for 5 minutes (counted from that typed code, kept in memory only; forgetting the device ends it). Desktop receiver only for now. Three wrong codes in 10 minutes pause offers from that device.
+
+QR: instead of typing the code, the receiver can scan the sender's QR code, `fileer-verify:1:<shareId>:<proof>` with proof `SHA256("deyli-qr-v1" ‖ rA ‖ rB ‖ fpSender ‖ fpReceiver)` in hex. The receiver compares it with its own value in constant time. A QR for another share is refused without stopping this one; a QR with the wrong proof fails the share like a wrong code. Test vectors are in `protocol/vectors.json`.
 
 ### Known limits
 
 - Push only; no browsing or pulling from the other device
 - Source files are not locked; a file changed during sending fails its chunk hash on the receiver
 - No bundling of many tiny files; no FAT32 4 GB split
-- QR verification and browser guests are not built; the Android app has only been tested on the emulator
+- Browser guests are not built; the Android app has only been tested on the emulator, and does not send or receive text messages or scan QR codes yet
+- Scanning a QR code needs a camera: iPhone/iPad, the Mac app, and Chrome or Edge on the desktop web app (BarcodeDetector). Firefox and Safari on the web can only show the QR, not scan it
 - iOS stops receiving when the app is in the background
 - Tested with two desktop instances and the iOS simulator on one Mac, plus a 20 MB drop-and-resume test; not yet on separate machines or with multi-GB files
 
@@ -102,7 +113,8 @@ Code: `SHA256("deyli-code-v1" ‖ rA ‖ rB ‖ fpSender ‖ fpReceiver)`, first
 - Installed apps: Android, iOS/iPadOS, Windows, macOS, Linux
 - Browser page for guests, served by an installed app
 - Discover devices, send files and folders, accept or reject, resume, verify integrity
-- Later: clipboard and text, browsing a shared folder
+- Text messages (links, passwords, notes) with the same code check
+- Later: browsing a shared folder
 - Out of scope: internet transfer, continuous folder sync
 
 ## Architecture
@@ -149,15 +161,14 @@ Two browsers can share only through an app host.
 2. Receiver sends its own random number.
 3. Sender reveals its number; receiver checks the hash.
 4. Both hash the two numbers and both certificate fingerprints into a 4-digit code.
-5. Receiver types the code shown by the sender.
+5. Receiver types the code shown by the sender (not needed for 5 minutes after a correct code from the same device and key).
 
 **QR code (optional)**
 
-- Either side displays; the other scans
-- Carries the displayer's certificate fingerprint and a single-use, short-lived 256-bit secret
-- Scanner checks the fingerprint in the TLS handshake; both prove knowledge of the secret, bound to both fingerprints
-- The secret never crosses the network
-- On failure, abort; no automatic fallback
+- The sender shows a QR code next to the 4-digit code; the receiver scans it with fileER instead of typing
+- It carries the share id and a 256-bit proof derived from the same two random numbers and both certificate fingerprints, so it is only valid for this share between these two keys
+- The proof is checked on the receiver only and is not sent back over the network
+- A wrong proof aborts the share like a wrong code; there is no automatic fallback
 
 A failed check aborts the share, warns both users and rate-limits retries.
 
@@ -277,6 +288,7 @@ Proposed for fileER:
 - [ ] Browser guest
 - [x] iOS
 - [x] Windows app and installer (Electron)
+- [x] Text messages and QR verification (desktop, web, iOS, Mac)
 - [ ] Polish: folders, queue, history, signed installers
 
 Early spikes: iOS background limits; TLS library exposes the peer's self-signed certificate on both sides.

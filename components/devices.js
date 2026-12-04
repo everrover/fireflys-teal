@@ -20,6 +20,7 @@ function DeviceCard({ device, app }) {
     {!device.online && device.error && <small>{device.error}</small>}
     <div className="actions" style={{ marginTop: 14 }}>
       <button className="btn primary small" disabled={!device.online || blocked} onClick={() => app.openSend(device)}>Send files ↗</button>
+      <button className="btn small" disabled={!device.online || blocked} onClick={() => app.openText(device)}>Send text ✎</button>
       {device.source === 'manual' && <BusyButton className="btn text" onClick={() => app.run(() => api('/api/devices/remove', { method: 'POST', body: { address: device.manualAddress || device.address } }))}>Remove</BusyButton>}
     </div>
   </article>;

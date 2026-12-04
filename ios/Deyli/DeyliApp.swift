@@ -8,7 +8,9 @@ struct DeyliApp: App {
         WindowGroup {
             RootView().environmentObject(model)
                 .onAppear { model.boot(); Self.sizeMacWindow() }
-                .onChange(of: phase) { _, value in if value == .background { model.enteredBackground() } }
+                .onChange(of: phase) { _, value in
+                    if value == .background { model.enteredBackground() } else if value == .active { model.becameActive() }
+                }
         }
     }
 

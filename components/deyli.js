@@ -7,7 +7,7 @@ import { Devices } from './devices.js';
 import { Transfers } from './transfers.js';
 import { History } from './history.js';
 import { Settings } from './settings.js';
-import { IncomingDialog, SendDialog } from './dialogs.js';
+import { IncomingDialog, SendDialog, TextDialog } from './dialogs.js';
 import { api } from './format.js';
 
 const VIEWS = ['devices', 'transfers', 'history', 'settings'];
@@ -34,7 +34,7 @@ function Sidebar({ view, state }) {
 export default function Deyli() {
   useDisplay();
   const [state, setState] = useState(null), [error, setError] = useState(''), [view, setView] = useState('devices');
-  const [sendTo, setSendTo] = useState(null), [toast, setToast] = useState(''), [dismissed, setDismissed] = useState([]);
+  const [sendTo, setSendTo] = useState(null), [textTo, setTextTo] = useState(null), [toast, setToast] = useState(''), [dismissed, setDismissed] = useState([]);
   const toastTimer = useRef(), version = useRef(-1);
   const notify = useCallback(message => { setToast(message); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(''), 4500); }, []);
   const refresh = useCallback(async () => {
@@ -53,7 +53,7 @@ export default function Deyli() {
     return () => { stopped = true; clearTimeout(timer); window.removeEventListener('hashchange', route); };
   }, [refresh]);
 
-  const app = { state, run, notify, refresh, openSend: setSendTo };
+  const app = { state, run, notify, refresh, openSend: setSendTo, openText: setTextTo };
   const incoming = state?.transfers.find(item => item.direction === 'in' && item.state === 'awaiting-user' && !dismissed.includes(item.id));
   const titles = { devices: 'DEVICES', transfers: 'TRANSFERS', history: 'HISTORY', settings: 'SETTINGS' };
   return <>
@@ -66,7 +66,7 @@ export default function Deyli() {
       </header>
       <main id="main" tabIndex={-1}>
         {!state ? (error ? <div className="empty-list"><div className="empty-symbol">!</div><h3>Unable to reach the fileER engine.</h3><p>{error}</p><button className="btn primary" onClick={() => location.reload()}>Try again ↻</button></div> : <div className="loading">LOADING…</div>) : <>
-          {state.status.peer === 'error' && <div className="warning danger" role="alert">{state.status.error} Other devices cannot send to this one until it is fixed.</div>}
+          {state.status.peer === 'error' && <div className="warning danger warning-action" role="alert"><span>{state.status.error} Other devices cannot send to this one until it is fixed.{state.status.retryAt > Date.now() ? ` Trying again in ${Math.ceil((state.status.retryAt - Date.now()) / 1000)} s.` : ''}</span><button type="button" className="btn small" onClick={() => app.run(() => api('/api/network/retry', { method: 'POST' }))}>Retry ↻</button></div>}
           {view === 'devices' && <Devices app={app} />}
           {view === 'transfers' && <Transfers app={app} onReview={id => setDismissed(list => list.filter(item => item !== id))} />}
           {view === 'history' && <History app={app} />}
@@ -75,7 +75,8 @@ export default function Deyli() {
       </main>
     </div>
     {sendTo && state && <SendDialog app={app} device={sendTo} onClose={() => setSendTo(null)} />}
-    {incoming && !sendTo && <IncomingDialog key={incoming.id} app={app} offer={incoming} onClose={() => setDismissed(list => [...list, incoming.id])} />}
+    {textTo && state && <TextDialog app={app} device={textTo} onClose={() => setTextTo(null)} />}
+    {incoming && !sendTo && !textTo && <IncomingDialog key={incoming.id} app={app} offer={incoming} onClose={() => setDismissed(list => [...list, incoming.id])} />}
     <Splash />
     <div id="toast" role="status" aria-live="polite" className={toast ? 'visible' : ''}>{toast}</div>
   </>;

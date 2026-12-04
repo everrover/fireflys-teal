@@ -1,5 +1,7 @@
 # Handoff: continuing fileER on Windows and Android
 
+User-facing docs: [USER_GUIDE.md](USER_GUIDE.md) and [TROUBLESHOOTING.md](TROUBLESHOOTING.md) (add new traps there too).
+
 Notes for picking this project up on another machine (or in a new Claude session). `README.md` covers how to run things and the protocol; this file covers decisions and traps that are not obvious from the code.
 
 ## Where things stand
@@ -9,13 +11,14 @@ Notes for picking this project up on another machine (or in a new Claude session
 - **Android** (`android/`, Kotlin + Compose): builds, 6 protocol tests pass (`./gradlew test`). Checked on an Android 16 emulator against the Windows desktop: mutual TLS with the Keystore key works in both roles, a folder desktop→phone and a 9 MB file phone→desktop arrived byte-identical, both with the code check. Not yet checked: NSD discovery on a real Wi-Fi network (the emulator sits behind NAT, so devices were added by address), iOS↔Android, resume, the share sheet from another app.
 - **iOS / iPadOS** (`ios/`, SwiftUI, XcodeGen): working. Sent and received with the desktop in both directions, hashes matched. 5 XCTest protocol tests.
 - **Mac** (same SwiftUI app via Mac Catalyst): builds and starts. Screens after the first-run intro have not been checked by hand.
-- **Not built:** browser guests, QR verification.
+- **Text messages and QR verification** (desktop/web, iOS, iPad, Mac): built. `/v1/info` lists `features: ["text","qr"]`; senders refuse to send text to a peer without `text`. Checked web↔iPad simulator both ways (typed code one way, QR decoded from a screenshot the other). Not checked: a real camera scan (the simulator has none) and BarcodeDetector in the browser.
+- **Not built:** browser guests; text and QR on Android.
 
 ## Decisions to keep
 
 - **The product is called fileER, but wire names stay "Deyli".** `_deyli._tcp`, `X-Deyli-Sha256`, the `deyli-commit-v1` / `deyli-code-v1` hash labels, `DEYLI_*` env vars, the `.deyli-staging` folder, the iOS bundle id `local.deyli.app` and the keychain label. Changing any of them breaks compatibility with existing installs, the shared test vectors, or each device's saved key (a new key looks like an impostor to paired devices). Rename them only as one deliberate protocol version bump.
 - **Device type** is the optional TXT key `os` and `platform` in `GET /v1/info`, one of `ios`, `ipados`, `android`, `macos`, `windows`, `linux`. The desktop now sends `windows`/`macos`/`linux` (it used to send Node's raw `win32`/`darwin`, which the iOS app still accepts) and publishes `os` in its TXT record. Android sends `android`; iOS (`DeviceKind`) and the web device cards show it.
-- **Every share needs the 4-digit code check, resumes included.** No auto-accept, even for paired devices. Paired = key pinned, not trusted to skip the code.
+- **Every share needs the receiver's OK, resumes included.** No auto-accept, even for paired devices. The 4-digit code is asked every time except for 5 minutes after a correctly typed code from the same device id and pinned key (`CODE_WINDOW` in `src/engine.js`, memory only, not extended by shares accepted without a code). The receiver tells the sender with `codeNeeded: false` in the reveal answer. Only the desktop receiver does this so far; iOS and Android still ask every time and ignore the field as senders.
 - **Staging** always lives in a `.deyli-staging` subfolder of the chosen folder, so the 7-day cleanup can never delete user files.
 
 ## Traps already hit
@@ -62,4 +65,5 @@ Next steps:
 1. Two real devices on one Wi-Fi: NSD discovery both ways with the desktop and an iPhone.
 2. Resume after turning Wi-Fi off, a multi-GB file, the share sheet from Photos/Files.
 3. Android 15 caps `dataSync` foreground services at 6 hours a day; very long transfers may need another service type.
-4. Not handled yet: receiving while the app process is not running (no persistent listener), choosing another destination than Downloads, QR verification, a release signing key.
+4. Not handled yet: receiving while the app process is not running (no persistent listener), choosing another destination than Downloads, a release signing key.
+5. Android: add `features` to `/v1/info`, `kind: "text"` offers (send and receive), and QR (show with ZXing or similar, scan with CameraX/ML Kit). The proof and payload format are in `protocol/vectors.json` and README › Peer protocol v1.

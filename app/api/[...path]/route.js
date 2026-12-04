@@ -15,13 +15,15 @@ async function handle(request, { params }) {
       case route === 'GET /state': return json(engine.snapshot());
       case route === 'GET /browse': return json(await engine.browse(new URL(request.url).searchParams.get('path')));
       case route === 'POST /send': return json({ id: await engine.send(String(body.device || ''), Array.isArray(body.paths) ? body.paths : []) });
+      case route === 'POST /send-text': return json({ id: await engine.sendText(String(body.device || ''), body.text) });
       case method === 'POST' && parts[0] === 'transfers' && parts[2] === 'cancel': await engine.cancel(id); return json({});
       case method === 'POST' && parts[0] === 'transfers' && parts[2] === 'resume': await engine.resume(id); return json({});
-      case method === 'POST' && parts[0] === 'offers' && parts[2] === 'accept': await engine.acceptOffer(id, body.code); return json({});
+      case method === 'POST' && parts[0] === 'offers' && parts[2] === 'accept': await engine.acceptOffer(id, body.code, body.qr); return json({});
       case method === 'POST' && parts[0] === 'offers' && parts[2] === 'reject': await engine.rejectOffer(id); return json({});
       case route === 'POST /devices': await engine.addManual(body.address); return json({});
       case route === 'POST /devices/remove': engine.removeManual(String(body.address || '')); return json({});
       case route === 'POST /devices/refresh': await engine.refreshManual(); return json({});
+      case route === 'POST /network/retry': await engine.retryNetworking(); return json({});
       case method === 'DELETE' && parts[0] === 'paired': engine.forget(id); return json({});
       case route === 'PATCH /settings': engine.updateSettings(body); return json({});
       case route === 'PATCH /identity': engine.updateIdentity(body); return json({});

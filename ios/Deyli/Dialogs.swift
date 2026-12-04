@@ -87,6 +87,46 @@ struct SendSheet: View {
     }
 }
 
+/// Send a text message: same code check as files; the receiver sees the text only after accepting.
+struct TextSheet: View {
+    @Environment(\.palette) private var palette
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var model: AppModel
+    let device: Device
+    let onDone: () -> Void
+    @State private var text = ""
+    @State private var error = ""
+    @FocusState private var focused: Bool
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    FieldLabel(text: "Text, a link, a password…")
+                    TextEditor(text: $text).focused($focused).font(Fonts.text(15)).foregroundStyle(palette.ink).scrollContentBackground(.hidden)
+                        .frame(minHeight: 180).padding(8).background(palette.surface, in: RoundedRectangle(cornerRadius: 5))
+                        .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(palette.line, lineWidth: 1))
+                        .onChange(of: text) { _, _ in error = "" }.accessibilityLabel("Message")
+                    HStack { Hint(text: "Goes straight to \(device.name), encrypted, after the same 4-digit code check as files. Nothing is saved as a file."); Spacer(); Text("\(text.utf16.count) / 65,536").font(Fonts.mono(10)).foregroundStyle(palette.muted) }
+                    if !error.isEmpty { Notice(text: error, danger: true) }
+                }.padding(20)
+            }
+            .background(palette.paper)
+            .navigationTitle("Message to \(device.name)").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Send ↗\u{FE0E}") {
+                        do { try model.sendText(to: device, text: text); model.notify("Message offered. Read the code to the receiver."); dismiss(); onDone() }
+                        catch let failure { error = failure.localizedDescription }
+                    }.disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty).bold()
+                }
+            }
+            .onAppear { focused = true }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
 struct IncomingSheet: View {
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
@@ -95,7 +135,13 @@ struct IncomingSheet: View {
     let onAccepted: () -> Void
     @State private var code = ""
     @State private var error = ""
+    @State private var scanning = false
     @FocusState private var focused: Bool
+
+    private func accept(scanned: String? = nil) {
+        do { try model.accept(transfer, code: code, scanned: scanned); model.notify(transfer.kind == "text" ? "Message received." : "Accepted. Receiving…"); dismiss(); onAccepted() }
+        catch let failure { scanning = false; error = failure.localizedDescription }
+    }
 
     var body: some View {
         NavigationStack {
@@ -108,6 +154,9 @@ struct IncomingSheet: View {
                             Text("\(transfer.peer.address) · key \(DeyliProtocol.shortFingerprint(transfer.peer.fingerprint))… · \(model.paired[transfer.peer.id] != nil ? "paired before" : "new device")").font(Fonts.mono(10)).foregroundStyle(palette.muted)
                         }
                     }
+                    if transfer.kind == "text" {
+                        Text("wants to send you a message (\(transfer.text.utf16.count) character\(transfer.text.utf16.count == 1 ? "" : "s")). It is shown after you accept.").font(Fonts.text(15)).foregroundStyle(palette.ink)
+                    } else {
                     Text("wants to send \(transfer.files.count) file\(transfer.files.count == 1 ? "" : "s") (\(formatBytes(transfer.totalBytes)))\(transfer.resume ? "; \(formatBytes(transfer.doneBytes)) already received and kept" : "").").font(Fonts.text(15)).foregroundStyle(palette.ink)
                     if let free = model.freeSpace(), free < transfer.totalBytes - transfer.doneBytes { Notice(text: "Not enough free space: \(formatBytes(free)) available.", danger: true) }
                     VStack(spacing: 0) {
@@ -117,19 +166,22 @@ struct IncomingSheet: View {
                         }
                         if transfer.files.count > 50 { Hint(text: "…and \(transfer.files.count - 50) more").padding(.top, 6) }
                     }
+                    }
                     FieldLabel(text: "Type the 4-digit code shown on \(transfer.peer.name)")
                     TextField("", text: $code).keyboardType(.numberPad).textContentType(.oneTimeCode).focused($focused)
                         .font(Fonts.mono(32, bold: true)).tracking(12).multilineTextAlignment(.center).frame(maxWidth: 220).field(palette)
                         .onChange(of: code) { _, value in let digits = String(value.filter(\.isNumber).prefix(4)); if digits != value { code = digits }; error = "" }
                         .accessibilityLabel("Code")
-                    Hint(text: "The code proves you are connected to that device and nobody is in between. A wrong code stops the share. Nothing is saved until you accept.")
+                    Button(scanning ? "Close camera" : "Scan QR code instead ⌗") { error = ""; scanning.toggle(); focused = !scanning }.themedButton(small: true)
+                    if scanning {
+                        QRScannerView(onResult: { accept(scanned: $0) }, onError: { error = $0; scanning = false })
+                            .frame(height: 280).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 7))
+                    }
+                    Hint(text: "The code proves you are connected to that device and nobody is in between. Scanning the QR code on the sender checks the same thing with a much longer number. A wrong code stops the share. Nothing is saved until you accept.")
                     if !error.isEmpty { Notice(text: error, danger: true) }
                     HStack(spacing: 10) {
                         Button("Decline") { model.decline(transfer); dismiss() }.themedButton(.danger)
-                        Button("Accept ↓") {
-                            do { try model.accept(transfer, code: code); model.notify("Accepted. Receiving…"); dismiss(); onAccepted() }
-                            catch let failure { error = failure.localizedDescription }
-                        }.themedButton(.primary).disabled(code.count != 4 || transfer.state != "awaiting-user")
+                        Button("Accept ↓") { accept() }.themedButton(.primary).disabled(code.count != 4 || transfer.state != "awaiting-user")
                     }
                 }.padding(20)
             }

@@ -13,6 +13,7 @@ struct RootView: View {
     @AppStorage("deyli-accent") private var accent = "auto"
     @State private var screen: Screen = .devices
     @State private var sendTo: Device?
+    @State private var textTo: Device?
     @State private var dismissed: Set<String> = []
 
     var body: some View {
@@ -34,7 +35,8 @@ struct RootView: View {
         .preferredColorScheme(palette.isDark ? .dark : .light)
         .tint(palette.emphasis)
         .sheet(item: $sendTo) { device in SendSheet(device: device, onDone: { sendTo = nil; screen = .transfers }).environment(\.palette, palette).environmentObject(model) }
-        .sheet(item: Binding(get: { model.transfers.first { $0.direction == "in" && $0.state == "awaiting-user" && !dismissed.contains($0.id) && sendTo == nil } }, set: { value in if value == nil, let open = model.transfers.first(where: { $0.direction == "in" && $0.state == "awaiting-user" && !dismissed.contains($0.id) }) { dismissed.insert(open.id) } })) { transfer in
+        .sheet(item: $textTo) { device in TextSheet(device: device, onDone: { textTo = nil; screen = .transfers }).environment(\.palette, palette).environmentObject(model) }
+        .sheet(item: Binding(get: { model.transfers.first { $0.direction == "in" && $0.state == "awaiting-user" && !dismissed.contains($0.id) && sendTo == nil && textTo == nil } }, set: { value in if value == nil, let open = model.transfers.first(where: { $0.direction == "in" && $0.state == "awaiting-user" && !dismissed.contains($0.id) }) { dismissed.insert(open.id) } })) { transfer in
             IncomingSheet(transfer: transfer, onAccepted: { screen = .transfers }).environment(\.palette, palette).environmentObject(model)
         }
     }
@@ -49,9 +51,11 @@ struct RootView: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
-                        if model.status.peer == "error" || model.status.peer == "waiting" { Notice(text: model.status.error, danger: true) }
+                        if ["error", "waiting", "reconnecting"].contains(model.status.peer) {
+                            Notice(text: model.status.error, danger: model.status.peer != "reconnecting", action: ("Retry ↻", { model.retryNetworking() }))
+                        }
                         switch screen {
-                        case .devices: DevicesView(onSend: { sendTo = $0 })
+                        case .devices: DevicesView(onSend: { sendTo = $0 }, onText: { textTo = $0 })
                         case .transfers: TransfersView(onReview: { dismissed.remove($0) })
                         case .history: HistoryView()
                         case .settings: SettingsView()
@@ -62,6 +66,7 @@ struct RootView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .scrollDismissesKeyboard(.interactively)
+                .pullToRefresh(enabled: screen == .devices) { await model.rescan() }
             }
         }
     }
@@ -74,7 +79,7 @@ struct Sidebar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 11) { BrandTile(); Text("fileER").font(Fonts.text(24, bold: true)).tracking(-0.8).foregroundStyle(palette.sidebarInk) }.padding(.bottom, 16)
-            ThisDevice(ink: palette.sidebarInk, muted: palette.sidebarMuted).padding(.bottom, 26)
+            ThisDevice(ink: palette.sidebarInk, muted: palette.sidebarMuted, stacked: true).padding(.bottom, 26)
             Text("SHARE").font(Fonts.text(9)).tracking(1.6).foregroundStyle(palette.sidebarMuted).padding(.bottom, 12)
             ForEach([Screen.devices, .transfers, .history]) { item in navItem(item) }
             Rectangle().fill(Color.white.opacity(0.14)).frame(height: 1).padding(.vertical, 14)
@@ -175,15 +180,24 @@ struct ThisDevice: View {
     @EnvironmentObject private var model: AppModel
     var ink: Color
     var muted: Color
+    /// Sidebar: put the address on its own line under the name.
+    var stacked = false
+    static func address(port: UInt16) -> String { "\(TopBar.localAddress() ?? "no network")\(port > 0 ? ":\(port)" : "")" }
     var body: some View {
         if let identity = model.identity {
-            HStack(spacing: 9) {
-                DeviceKindIcon(platform: DeviceKind.local, size: 30)
-                Text(identity.emoji).font(.system(size: 22)).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(identity.name).font(Fonts.text(14, bold: true)).foregroundStyle(ink).lineLimit(1)
-                    Text("This \(DeviceKind.label(DeviceKind.local)) · \(TopBar.localAddress() ?? "no network")\(model.port > 0 ? ":\(model.port)" : "")").font(Fonts.mono(10)).foregroundStyle(muted).lineLimit(1).minimumScaleFactor(0.8)
+            let address = ThisDevice.address(port: model.port)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 9) {
+                    DeviceKindIcon(platform: DeviceKind.local, size: 30)
+                    Text(identity.emoji).font(.system(size: 22)).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(identity.name).font(Fonts.text(14, bold: true)).foregroundStyle(ink).lineLimit(1)
+                        Text(stacked ? "This \(DeviceKind.label(DeviceKind.local))" : "This \(DeviceKind.label(DeviceKind.local)) · \(address)")
+                            .font(Fonts.mono(10)).foregroundStyle(muted).lineLimit(1).minimumScaleFactor(0.8).textSelection(.enabled)
+                    }
                 }
+                // In the narrow sidebar the address gets its own line, so it is never cut off.
+                if stacked { Text(address).font(Fonts.mono(12, bold: true)).foregroundStyle(ink).lineLimit(1).minimumScaleFactor(0.7).textSelection(.enabled) }
             }
             .accessibilityElement(children: .combine)
         }
@@ -223,5 +237,12 @@ struct LocalNetworkIntro: View {
                 Button("Continue") { model.confirmLocalNetwork() }.themedButton(.primary)
             }.padding(24).frame(maxWidth: 560, alignment: .leading)
         }
+    }
+}
+
+extension View {
+    /// Pull to refresh only where it means something (the Devices screen), so other screens do not show a spinner.
+    @ViewBuilder func pullToRefresh(enabled: Bool, _ action: @escaping @Sendable () async -> Void) -> some View {
+        if enabled { refreshable(action: action) } else { self }
     }
 }

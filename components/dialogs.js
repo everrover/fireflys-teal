@@ -13,6 +13,61 @@ function Modal({ title, onClose, children, footer }) {
   </dialog>;
 }
 
+/** The QR code for a share, drawn locally as SVG from text this app made (no network). */
+export function QrCode({ text, label }) {
+  const [svg, setSvg] = useState('');
+  useEffect(() => { let live = true; import('qrcode').then(QR => QR.toString(text, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' })).then(out => { if (live) setSvg(out); }); return () => { live = false; }; }, [text]);
+  return <div className="qr-code" role="img" aria-label={label} dangerouslySetInnerHTML={{ __html: svg }} />;
+}
+
+/** Scanning needs a camera and the browser's BarcodeDetector (Chrome, Edge and the desktop app on Mac; not Safari or Firefox yet). */
+export const canScanQr = () => typeof window !== 'undefined' && 'BarcodeDetector' in window && Boolean(navigator.mediaDevices?.getUserMedia);
+
+function QrScanner({ onResult, onCancel }) {
+  const video = useRef(), [error, setError] = useState('');
+  useEffect(() => {
+    let stream, timer, stopped = false;
+    (async () => {
+      try {
+        const formats = await window.BarcodeDetector.getSupportedFormats?.() || [];
+        if (formats.length && !formats.includes('qr_code')) throw new Error('This browser cannot read QR codes. Type the code instead.');
+        const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+        if (stopped) return;
+        video.current.srcObject = stream; await video.current.play();
+        timer = setInterval(async () => {
+          const found = await detector.detect(video.current).catch(() => []);
+          if (found[0]?.rawValue && !stopped) { stopped = true; clearInterval(timer); onResult(found[0].rawValue); }
+        }, 250);
+      } catch (failure) { setError(failure.name === 'NotAllowedError' ? 'Camera access was refused. Allow it in the browser, or type the code instead.' : failure.message); }
+    })();
+    return () => { stopped = true; clearInterval(timer); stream?.getTracks().forEach(track => track.stop()); };
+  }, []);
+  return <div className="qr-scanner">
+    {error ? <div className="warning danger">{error}</div> : <video ref={video} muted playsInline aria-label="Camera view for scanning the QR code" />}
+    <div className="actions"><button type="button" className="btn small" onClick={onCancel}>Type the code instead</button></div>
+  </div>;
+}
+
+/** Send a text message: same code check as files; the text is shown to the receiver only after they accept. */
+export function TextDialog({ app, device, onClose }) {
+  const [text, setText] = useState(''), [error, setError] = useState('');
+  const send = async () => {
+    try { await api('/api/send-text', { method: 'POST', body: { device: device.key, text } }); onClose(); location.hash = 'transfers'; app.notify('Message offered. Read the code to the receiver.'); await app.refresh(); }
+    catch (failure) { setError(failure.message); }
+  };
+  return <Modal title={`Message to ${device.emoji || ''} ${device.name || device.address}`} onClose={onClose} footer={<><span className="grow">{text.length.toLocaleString()} / 65,536</span><button className="btn" onClick={onClose}>Cancel</button><BusyButton className="btn primary" disabled={!text.trim()} onClick={send}>Send ↗</BusyButton></>}>
+    <div className="field"><label htmlFor="message-text">Text, a link, a password…</label>
+      <textarea id="message-text" className="message-input" rows={7} maxLength={65536} autoFocus value={text} onChange={event => { setText(event.target.value); setError(''); }} onKeyDown={event => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && text.trim()) void send(); }} />
+      <small>Goes straight to the other device, encrypted, after the same 4-digit code check as files. Nothing is saved as a file; the receiver can copy it.</small></div>
+    <div className="form-error" role="alert">{error}</div>
+  </Modal>;
+}
+
+export async function copyText(app, text) {
+  try { await navigator.clipboard.writeText(text); app.notify('Copied.'); } catch { app.notify('Copy did not work here; select the text instead.'); }
+}
+
 // Files are read in place by this app, so the picker lists this computer's folders instead of uploading through the browser.
 export function SendDialog({ app, device, onClose }) {
   const [listing, setListing] = useState(null), [pathInput, setPathInput] = useState(''), [selected, setSelected] = useState([]), [error, setError] = useState('');
@@ -53,20 +108,30 @@ export function SendDialog({ app, device, onClose }) {
 }
 
 export function IncomingDialog({ app, offer, onClose }) {
-  const [code, setCode] = useState(''), [error, setError] = useState('');
-  const accept = async () => { try { await api(`/api/offers/${offer.id}/accept`, { method: 'POST', body: { code } }); app.notify('Accepted. Receiving…'); location.hash = 'transfers'; await app.refresh(); } catch (failure) { setError(failure.message); await app.refresh(); } };
+  const [code, setCode] = useState(''), [error, setError] = useState(''), [scanning, setScanning] = useState(false);
+  const isText = offer.kind === 'text';
+  const waived = offer.codeWaivedUntil > Date.now(), minutes = Math.max(1, Math.ceil((offer.codeWaivedUntil - Date.now()) / 60000));
+  const accept = async scanned => {
+    try { await api(`/api/offers/${offer.id}/accept`, { method: 'POST', body: scanned ? { qr: scanned } : { code: waived ? '' : code } }); app.notify(isText ? 'Message received.' : 'Accepted. Receiving…'); location.hash = 'transfers'; await app.refresh(); }
+    catch (failure) { setScanning(false); setError(failure.message); await app.refresh(); }
+  };
   const reject = async () => { await app.run(() => api(`/api/offers/${offer.id}/reject`, { method: 'POST' })); };
   const tight = offer.freeBytes !== null && offer.freeBytes < offer.totalBytes - offer.doneBytes;
-  return <Modal title={offer.resume ? 'Resume a share?' : 'Incoming share'} onClose={onClose} footer={<><span className="grow">Nothing is saved until you accept.</span><BusyButton className="btn danger" onClick={reject}>Decline</BusyButton><BusyButton className="btn primary" disabled={code.length !== 4} onClick={accept}>Accept ↓</BusyButton></>}>
+  return <Modal title={offer.resume ? 'Resume a share?' : 'Incoming share'} onClose={onClose} footer={<><span className="grow">Nothing is saved until you accept.</span><BusyButton className="btn danger" onClick={reject}>Decline</BusyButton><BusyButton className="btn primary" disabled={!waived && code.length !== 4} onClick={() => accept()}>Accept ↓</BusyButton></>}>
     <div className="offer-from"><span className="card-emoji" aria-hidden="true">{offer.peer.emoji}</span><div><h3>{offer.peer.name}</h3><small>{offer.peer.address} · key {shortFingerprint(offer.peer.fingerprint)}… {offer.peer.paired ? '· paired before' : '· new device'}</small></div></div>
+    {isText ? <p>wants to send you a <strong>message</strong> ({offer.textLength?.toLocaleString()} character{offer.textLength === 1 ? '' : 's'}). It is shown after you accept.</p> : <>
     <p>wants to send <strong>{offer.fileCount} file{offer.fileCount === 1 ? '' : 's'}</strong> ({formatBytes(offer.totalBytes)}){offer.resume ? `; ${formatBytes(offer.doneBytes)} already received and kept` : ''}.</p>
-    {tight && <div className="warning danger">Not enough free space: {formatBytes(offer.freeBytes)} available.</div>}
-    <ul className="file-list">{offer.files.map(file => <li key={file.path}><span>{file.path}</span><span>{formatBytes(file.size)}</span></li>)}{offer.fileCount > offer.files.length && <li><span>…and {offer.fileCount - offer.files.length} more</span><span /></li>}</ul>
+    {tight && <div className="warning danger">Not enough free space: {formatBytes(offer.freeBytes)} available.</div>}</>}
+    {!isText && <ul className="file-list">{offer.files.map(file => <li key={file.path}><span>{file.path}</span><span>{formatBytes(file.size)}</span></li>)}{offer.fileCount > offer.files.length && <li><span>…and {offer.fileCount - offer.files.length} more</span><span /></li>}</ul>}
+    {waived ? <div className="field" style={{ marginTop: 20 }}><span className="field-label">No code needed</span>
+      <small>You typed a correct code for {offer.peer.name} (same key) less than 5 minutes ago, so this share needs only your OK. This lasts about {minutes} more minute{minutes === 1 ? '' : 's'}; after that the code is asked again.</small></div> :
     <div className="field" style={{ marginTop: 20 }}>
       <label htmlFor="offer-code">Type the 4-digit code shown on {offer.peer.name}</label>
       <input id="offer-code" className="code-input" inputMode="numeric" autoComplete="off" maxLength={4} autoFocus value={code} onChange={event => { setCode(event.target.value.replace(/\D/g, '').slice(0, 4)); setError(''); }} onKeyDown={event => { if (event.key === 'Enter' && code.length === 4) void accept(); }} />
-      <small>The code proves you are connected to that device and nobody is in between. A wrong code stops the share.</small>
-    </div>
+      {canScanQr() && <div className="actions" style={{ marginTop: 10 }}><button type="button" className="btn small" onClick={() => { setError(''); setScanning(true); }}>Scan QR code instead ⌗</button></div>}
+      {scanning && <QrScanner onResult={value => accept(value)} onCancel={() => setScanning(false)} />}
+      <small>The code proves you are connected to that device and nobody is in between. A wrong code stops the share.{canScanQr() ? ' Scanning the QR code on the sender checks the same thing with a much longer number.' : ''}</small>
+    </div>}
     <div className="form-error" role="alert">{error}</div>
   </Modal>;
 }

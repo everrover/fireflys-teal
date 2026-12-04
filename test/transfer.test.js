@@ -73,6 +73,57 @@ test('a custom staging folder is used, then the files move into the destination'
   assert.equal(b.settings.staging, '', 'empty means the default again');
 });
 
+test('within 5 minutes of a typed code, the same device needs only an accept', async () => {
+  const note = path.join(source, 'nested', 'note.txt');
+  const first = await offer([note]);
+  await b.acceptOffer(first.id, first.transfer.code);
+  await waitFor(() => first.transfer.state === 'completed', 'completed');
+  const second = await offer([note]);
+  assert.equal(second.transfer.codeNeeded, false, 'the sender is told no code is needed');
+  assert.ok(b.incoming.get(second.id).codeWaivedUntil > Date.now());
+  await b.acceptOffer(second.id, '');
+  await waitFor(() => second.transfer.state === 'completed', 'completed without a code');
+  // Once the window is over, the code is asked again.
+  b.verified.get(a.identity.fingerprint).at -= 5 * 60 * 1000 + 1;
+  const third = await offer([note]);
+  assert.equal(third.transfer.codeNeeded, true);
+  await assert.rejects(b.acceptOffer(third.id, ''), /did not match/);
+  await waitFor(() => third.transfer.state === 'failed', 'sender sees failure');
+  b.failures.clear();
+});
+
+test('a text message arrives after the code check and only then is shown', async () => {
+  const message = 'Wi-Fi password is on the fridge 🧊\nsecond line';
+  const id = await a.sendText(deviceKey, message);
+  const transfer = a.outgoing.get(id);
+  await waitFor(() => transfer.state === 'awaiting-receiver' && b.incoming.get(id)?.state === 'awaiting-user', 'text offer');
+  const before = b.snapshot().transfers.find(item => item.id === id);
+  assert.equal(before.kind, 'text');
+  assert.equal(before.text, undefined, 'not shown before accepting');
+  assert.equal(before.textLength, message.length);
+  await b.acceptOffer(id, transfer.code);
+  await waitFor(() => transfer.state === 'completed', 'sender sees it delivered');
+  assert.equal(b.snapshot().transfers.find(item => item.id === id).text, message);
+  assert.equal(b.history[0].text, message, 'kept in history on the receiver');
+  assert.equal(fs.existsSync(path.join(root, 'b', 'received', '.deyli-staging', id)), false, 'nothing staged for text');
+});
+
+test('scanning the sender QR code accepts; a QR for another share is refused without stopping it', async () => {
+  b.verified.clear();
+  const first = await offer([path.join(source, 'nested', 'note.txt')]);
+  const second = await offer([path.join(source, 'nested', 'note.txt')]);
+  assert.match(first.transfer.qr, /^fileer-verify:1:/);
+  await assert.rejects(b.acceptOffer(first.id, '', second.transfer.qr), /another share/);
+  assert.equal(b.incoming.get(first.id).state, 'awaiting-user', 'still waiting');
+  await assert.rejects(b.acceptOffer(first.id, '', 'hello'), /not a fileER QR/);
+  await b.acceptOffer(first.id, '', first.transfer.qr);
+  await waitFor(() => first.transfer.state === 'completed', 'completed via QR');
+  const forged = second.transfer.qr.replace(/[0-9a-f]{64}$/, '0'.repeat(64));
+  await assert.rejects(b.acceptOffer(second.id, '', forged), /QR code did not match/);
+  await waitFor(() => second.transfer.state === 'failed', 'sender sees failure');
+  b.failures.clear(); b.verified.clear();
+});
+
 test('a wrong code stops the share on both sides', async () => {
   const { id, transfer } = await offer([path.join(source, 'nested', 'note.txt')]);
   const wrong = String((Number(transfer.code) + 1) % 10000).padStart(4, '0');

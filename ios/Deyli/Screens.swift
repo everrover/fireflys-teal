@@ -4,15 +4,18 @@ struct DevicesView: View {
     @Environment(\.palette) private var palette
     @EnvironmentObject private var model: AppModel
     let onSend: (Device) -> Void
+    let onText: (Device) -> Void
     @State private var address = ""
     @State private var busy = false
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Heading(title: "Devices", description: "fileER apps on this network appear here. Both people confirm every share with a 4-digit code.")
+            Heading(title: "Devices", description: "fileER apps on this network appear here. Both people confirm every share with a 4-digit code.",
+                    action: AnyView(Button(model.scanning ? "Scanning…" : "Re-scan ↻") { Task { await model.rescan() } }
+                        .themedButton(small: true).disabled(model.scanning).accessibilityHint("Searches the network for fileER devices again")))
             if model.devices.isEmpty {
                 EmptyState(symbol: "◎", title: "Looking for devices…", text: "Open fileER on another phone or computer on the same Wi-Fi or hotspot. If it does not appear, add it by address below.")
             } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 14)], spacing: 14) { ForEach(model.devices, id: \.key) { DeviceCard(device: $0, onSend: onSend) } }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 260, maximum: 440), spacing: 14, alignment: .top)], spacing: 14) { ForEach(model.devices, id: \.key) { DeviceCard(device: $0, onSend: onSend, onText: onText) } }
             }
             SectionTitle(text: "Add by address")
             HStack(spacing: 8) {
@@ -20,6 +23,7 @@ struct DevicesView: View {
                 Button("Add") { Task { busy = true; do { try await model.addManual(address); model.notify("Added \(address)."); address = "" } catch { model.notify(error.localizedDescription) }; busy = false } }
                     .themedButton().disabled(address.trimmingCharacters(in: .whitespaces).isEmpty || busy)
             }
+            .frame(maxWidth: 560)
             Hint(text: "The other device shows its address at the top of its screen.")
         }
     }
@@ -30,6 +34,7 @@ struct DeviceCard: View {
     @EnvironmentObject private var model: AppModel
     let device: Device
     let onSend: (Device) -> Void
+    let onText: (Device) -> Void
     var body: some View {
         let blocked = device.keyChanged || device.protocolMismatch
         VStack(alignment: .leading, spacing: 12) {
@@ -37,7 +42,12 @@ struct DeviceCard: View {
                 Text(device.emoji).font(.system(size: 30)).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(device.name).font(Fonts.text(16, bold: true)).foregroundStyle(palette.ink).lineLimit(1)
-                    Text("\(DeviceKind.label(device.platform)) · \(device.address)").font(Fonts.mono(11)).foregroundStyle(palette.muted).lineLimit(1)
+                    // One line when it fits; otherwise the address moves to its own line instead of being cut off.
+                    ViewThatFits(in: .horizontal) {
+                        Text("\(DeviceKind.label(device.platform)) · \(device.address)").lineLimit(1).fixedSize()
+                        VStack(alignment: .leading, spacing: 1) { Text(DeviceKind.label(device.platform)); Text(device.address).lineLimit(1).minimumScaleFactor(0.75) }
+                    }
+                    .font(Fonts.mono(11)).foregroundStyle(palette.muted).textSelection(.enabled)
                 }
                 Spacer(minLength: 8)
                 DeviceKindIcon(platform: device.platform, size: 36)
@@ -52,6 +62,7 @@ struct DeviceCard: View {
             if !device.online, !device.error.isEmpty { Hint(text: device.error) }
             HStack {
                 Button("Send files ↗\u{FE0E}") { onSend(device) }.themedButton(.primary, small: true).disabled(!device.online || blocked)
+                Button("Text ✎\u{FE0E}") { onText(device) }.themedButton(small: true).disabled(!device.online || blocked).accessibilityLabel("Send text")
                 if device.source == "manual" { Button("Remove") { model.removeManual(device.address) }.themedButton(.text, small: true) }
             }
         }
@@ -92,7 +103,7 @@ struct TransferCard: View {
                 Text(transfer.peer.emoji).font(.system(size: 30)).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(outgoing ? "To" : "From") \(transfer.peer.name.isEmpty ? transfer.peer.address : transfer.peer.name)").font(Fonts.text(16, bold: true)).foregroundStyle(palette.ink).lineLimit(1)
-                    Text("\(transfer.files.count) file\(transfer.files.count == 1 ? "" : "s") · \(formatBytes(transfer.totalBytes))").font(Fonts.mono(11)).foregroundStyle(palette.muted)
+                    Text(transfer.kind == "text" ? "Message · \(transfer.text.utf16.count) characters" : "\(transfer.files.count) file\(transfer.files.count == 1 ? "" : "s") · \(formatBytes(transfer.totalBytes))").font(Fonts.mono(11)).foregroundStyle(palette.muted)
                 }
                 Spacer(minLength: 0)
             }
@@ -102,15 +113,23 @@ struct TransferCard: View {
                 if transfer.resume && transfer.isLive { Tag(text: "Resume", tone: .accent) }
             }
             if transfer.state == "awaiting-receiver", !transfer.code.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 10) {
                     Text(transfer.code).font(Fonts.mono(40, bold: true)).tracking(10).foregroundStyle(palette.emphasis).accessibilityLabel("Code \(transfer.code.map(String.init).joined(separator: " "))")
-                    Text("Tell the receiver this code. They type it on their device to accept. If their screen asks for a different number, stop: someone may be in between.").font(Fonts.text(13)).foregroundStyle(palette.ink).fixedSize(horizontal: false, vertical: true)
+                    if !transfer.qr.isEmpty { QRCodeImage(text: transfer.qr) }
+                    Text("Tell the receiver this code\(transfer.qr.isEmpty ? "" : ", or let them scan the QR code with fileER"). If their screen asks for a different number, stop: someone may be in between.").font(Fonts.text(13)).foregroundStyle(palette.ink).fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(14).frame(maxWidth: .infinity, alignment: .leading)
                 .background(palette.highlight, in: RoundedRectangle(cornerRadius: 7)).overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(palette.highlightLine, lineWidth: 1))
             }
             if transfer.state == "awaiting-user" { Button("Review and enter code") { onReview(transfer.id) }.themedButton(.primary, small: true) }
-            if ["sending", "accepted", "interrupted", "partial"].contains(transfer.state) || transfer.doneBytes > 0 {
+            if transfer.kind == "text", transfer.direction == "out" || transfer.state == "completed" {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(transfer.text).font(Fonts.text(14)).foregroundStyle(palette.ink).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).lineLimit(30)
+                    Button("Copy ⧉\u{FE0E}") { copyToClipboard(transfer.text, model) }.themedButton(small: true)
+                }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                .background(palette.surface, in: RoundedRectangle(cornerRadius: 7)).overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(palette.line, lineWidth: 1))
+            }
+            if transfer.kind != "text", ["sending", "accepted", "interrupted", "partial"].contains(transfer.state) || transfer.doneBytes > 0 {
                 ProgressBar(value: fraction)
                 HStack {
                     Text("\(formatBytes(transfer.doneBytes)) of \(formatBytes(transfer.totalBytes)) · \(Int(fraction * 100))%")
@@ -120,7 +139,7 @@ struct TransferCard: View {
             }
             if !transfer.error.isEmpty { Notice(text: transfer.error, danger: transfer.state != "completed") }
             if transfer.state == "interrupted" { Hint(text: "Received chunks are kept. Resume sends only what is missing; both people confirm again with a new code.") }
-            DisclosureGroup(isExpanded: $showFiles) {
+            if transfer.kind != "text" { DisclosureGroup(isExpanded: $showFiles) {
                 VStack(spacing: 0) {
                     ForEach(transfer.files.prefix(200), id: \.id) { file in
                         HStack(alignment: .top) {
@@ -131,12 +150,12 @@ struct TransferCard: View {
                         Divider().overlay(palette.line)
                     }
                 }
-            } label: { FieldLabel(text: "Files") }
+            } label: { FieldLabel(text: "Files") } }
             HStack(spacing: 8) {
-                if outgoing && transfer.state == "interrupted" { Button("Resume ↻") { model.resume(transfer) }.themedButton(.primary, small: true) }
-                if outgoing && transfer.state == "failed" { Button("Try again") { model.resume(transfer) }.themedButton(small: true) }
+                if outgoing && transfer.state == "interrupted" && transfer.kind != "text" { Button("Resume ↻") { model.resume(transfer) }.themedButton(.primary, small: true) }
+                if outgoing && (transfer.state == "failed" || (transfer.kind == "text" && transfer.state == "interrupted")) { Button(transfer.kind == "text" ? "Send again" : "Try again") { model.resume(transfer) }.themedButton(small: true) }
                 if transfer.isLive || transfer.state == "interrupted" { Button(["awaiting-user", "verifying"].contains(transfer.state) ? "Decline" : "Cancel") { model.cancel(transfer) }.themedButton(.danger, small: true) }
-                if !outgoing && transfer.state == "completed" { Text("Saved in \(DeviceKind.receivedLocation)").font(Fonts.text(12)).foregroundStyle(palette.muted) }
+                if !outgoing && transfer.state == "completed" && transfer.kind != "text" { Text("Saved in \(DeviceKind.receivedLocation)").font(Fonts.text(12)).foregroundStyle(palette.muted) }
             }
         }
         .padding(16).frame(maxWidth: .infinity, alignment: .leading)
@@ -151,7 +170,7 @@ struct HistoryView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top) {
-                Heading(title: "History", description: "Finished, declined and failed shares on this device. File contents are not kept here.")
+                Heading(title: "History", description: "Finished, declined and failed shares on this device. File contents are not kept here; messages are, on this device only, until you clear the history.")
                 if !model.history.isEmpty { Button("Clear") { confirmClear = true }.themedButton(small: true) }
             }
             if model.history.isEmpty { EmptyState(symbol: "◷", title: "No history yet", text: "Shares you send or receive will be listed here.") }
@@ -161,8 +180,16 @@ struct HistoryView: View {
                         Text(entry.peerEmoji).font(.system(size: 24)).accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 4) {
                             Text("\(entry.direction == "out" ? "↑ To" : "↓ From") \(entry.peerName)").font(Fonts.text(14, bold: true)).foregroundStyle(palette.ink)
+                            if entry.kind == "text" {
+                                Text("Message · \(entry.at.formatted(date: .abbreviated, time: .shortened))").font(Fonts.mono(10)).foregroundStyle(palette.muted)
+                                if let text = entry.text {
+                                    Text(text).font(Fonts.text(12)).foregroundStyle(palette.ink).lineLimit(4).textSelection(.enabled)
+                                    Button("Copy") { copyToClipboard(text, model) }.themedButton(.text, small: true)
+                                }
+                            } else {
                             Text("\(entry.files) file\(entry.files == 1 ? "" : "s") · \(formatBytes(entry.bytes)) · \(entry.at.formatted(date: .abbreviated, time: .shortened))").font(Fonts.mono(10)).foregroundStyle(palette.muted)
                             Text(entry.names.joined(separator: ", ")).font(Fonts.text(11)).foregroundStyle(palette.muted).lineLimit(2)
+                            }
                             if !entry.error.isEmpty { Text(entry.error).font(Fonts.text(11)).foregroundStyle(palette.muted) }
                         }
                         Spacer(minLength: 0)

@@ -10,10 +10,12 @@ import { Bonjour } from 'bonjour-service';
 import { loadIdentity, saveIdentity } from './identity.js';
 import { createClient, splitAddress } from './peer-client.js';
 import { dataDir, defaultSettings, loadJson, saveJson } from './store.js';
-import { CHUNK_SIZE, MAX_PARALLEL, PROTOCOL_VERSION, SERVICE_TYPE, chunkCount, chunkRange, commitment, comparisonCode, newSecret, normalizeFingerprint, randomName, safeSegments } from './protocol.js';
+import { CHUNK_SIZE, FEATURES, MAX_PARALLEL, MAX_TEXT, PROTOCOL_VERSION, SERVICE_TYPE, chunkCount, chunkRange, commitment, comparisonCode, newSecret, normalizeFingerprint, parseQrPayload, qrPayload, qrProof, randomName, safeSegments } from './protocol.js';
 
 const STAGING = '.deyli-staging';
 const OFFER_TTL = 10 * 60 * 1000, PARTIAL_TTL = 7 * 864e5, FAIL_WINDOW = 10 * 60 * 1000, FAIL_LIMIT = 3;
+// After the receiver types a correct code, further shares from the same device (same id and same TLS key) need no code for this long.
+const CODE_WINDOW = 5 * 60 * 1000;
 const MAX_FILES = 50000, MAX_JSON = 16 * 1024 * 1024;
 const now = () => Date.now();
 const sameDrive = (a, b) => { try { return fs.statSync(a).dev === fs.statSync(b).dev; } catch { return false; } };
@@ -47,6 +49,7 @@ export class Engine {
     this.outgoing = new Map();
     this.incoming = new Map();
     this.failures = new Map();
+    this.verified = new Map(); // sender fingerprint -> { id, at } of the last correctly typed code (memory only)
     this.status = { peer: 'starting', error: '', port: this.settings.peerPort, discovery: 'off' };
     this.version = 0;
   }
@@ -65,13 +68,40 @@ export class Engine {
   touch() { this.version++; }
 
   // ---------- Server ----------
+  // If the receiving port cannot be opened (or the server fails later), try again after 2, 4, 8 … 30 s,
+  // so a port freed by another app or a network that comes back after sleep is picked up without a restart.
+  scheduleRelisten() {
+    if (this.stopped || this.relistenTimer) return;
+    this.relistenAttempts = (this.relistenAttempts || 0) + 1;
+    const delay = Math.min(30000, 1000 * 2 ** Math.min(this.relistenAttempts, 5));
+    this.status = { ...this.status, retryAt: now() + delay }; this.touch();
+    this.relistenTimer = setTimeout(async () => {
+      this.relistenTimer = null;
+      if (this.stopped || this.status.peer === 'listening') return;
+      await this.listen(); if (this.status.peer === 'listening') this.startDiscovery();
+    }, delay);
+    this.relistenTimer.unref?.();
+  }
+  // Retry button in the UI: restart whatever is not working now.
+  async retryNetworking() {
+    clearTimeout(this.relistenTimer); this.relistenTimer = null; this.relistenAttempts = 0;
+    if (this.status.peer !== 'listening') await this.listen();
+    if (this.status.peer === 'listening') this.startDiscovery();
+    void this.refreshManual();
+  }
+
   listen() {
+    this.stopped = false;
     return new Promise(resolve => {
       this.server?.close();
       const server = https.createServer({ key: this.identity.key, cert: this.identity.cert, requestCert: true, rejectUnauthorized: false, minVersion: 'TLSv1.3', secureOptions: cryptoConstants.SSL_OP_NO_TICKET }, (req, res) => this.handle(req, res));
       server.keepAliveTimeout = 30000;
-      server.on('error', error => { this.status = { ...this.status, peer: 'error', error: error.code === 'EADDRINUSE' ? `Port ${this.settings.peerPort} is in use. Choose another in Settings › Network.` : error.message }; this.touch(); resolve(); });
-      server.listen(this.settings.peerPort, '0.0.0.0', () => { this.status = { ...this.status, peer: 'listening', error: '', port: this.settings.peerPort }; this.touch(); resolve(); });
+      server.on('error', error => {
+        if (this.server !== server) return; // an old server being replaced
+        this.status = { ...this.status, peer: 'error', error: error.code === 'EADDRINUSE' ? `Port ${this.settings.peerPort} is in use. Choose another in Settings › Network.` : error.message }; this.touch(); resolve();
+        this.scheduleRelisten();
+      });
+      server.listen(this.settings.peerPort, '0.0.0.0', () => { this.relistenAttempts = 0; this.status = { ...this.status, peer: 'listening', error: '', port: this.settings.peerPort, retryAt: 0 }; this.touch(); resolve(); });
       this.server = server;
     });
   }
@@ -108,7 +138,7 @@ export class Engine {
     }
   }
 
-  info() { return { protocol: PROTOCOL_VERSION, id: this.identity.id, name: this.identity.name, emoji: this.identity.emoji, fingerprint: this.identity.fingerprint, platform: PLATFORM }; }
+  info() { return { protocol: PROTOCOL_VERSION, id: this.identity.id, name: this.identity.name, emoji: this.identity.emoji, fingerprint: this.identity.fingerprint, platform: PLATFORM, features: FEATURES }; }
 
   rateLimited(peer) {
     const recent = [...(this.failures.get(peer.fingerprint) || []), ...(this.failures.get(peer.address) || [])].filter(time => now() - time < FAIL_WINDOW);
@@ -127,8 +157,10 @@ export class Engine {
     const shareId = String(body.shareId || '');
     if (!/^[a-f0-9-]{16,64}$/i.test(shareId)) throw new HttpError(400, 'Invalid share id.');
     if (!/^[a-f0-9]{64}$/.test(String(body.commit))) throw new HttpError(400, 'Invalid commitment.');
-    if (!Array.isArray(body.files) || !body.files.length || body.files.length > MAX_FILES) throw new HttpError(400, 'An offer needs between 1 and 50,000 files.');
-    const files = body.files.map((file, index) => {
+    const isText = body.kind === 'text';
+    if (isText && (typeof body.text !== 'string' || !body.text.length || body.text.length > MAX_TEXT)) throw new HttpError(400, 'A text message needs 1 to 65,536 characters.');
+    if (!isText && (!Array.isArray(body.files) || !body.files.length || body.files.length > MAX_FILES)) throw new HttpError(400, 'An offer needs between 1 and 50,000 files.');
+    const files = (isText ? [] : body.files).map((file, index) => {
       const size = Number(file.size);
       if (!Number.isSafeInteger(size) || size < 0) throw new HttpError(400, 'Invalid file size.');
       const segments = safeSegments(file.path || file.name);
@@ -139,10 +171,10 @@ export class Engine {
     if (existing && existing.senderFingerprint !== peer.fingerprint) throw new HttpError(409, 'Share id in use.');
     if (existing) await this.closeIncoming(existing, null);
     const offer = {
-      id: shareId, direction: 'in', sender, senderFingerprint: peer.fingerprint, address: peer.address, files, commit: String(body.commit), receiverSecret: newSecret(),
+      id: shareId, direction: 'in', kind: isText ? 'text' : 'files', text: isText ? body.text : '', sender, senderFingerprint: peer.fingerprint, address: peer.address, files, commit: String(body.commit), receiverSecret: newSecret(),
       state: 'verifying', createdAt: now(), updatedAt: now(), totalBytes: files.reduce((sum, file) => sum + file.size, 0), doneBytes: 0, resume: false, handles: new Map(), lastChunkAt: 0, error: '',
     };
-    offer.resume = this.loadResume(offer);
+    offer.resume = isText ? false : this.loadResume(offer);
     this.incoming.set(shareId, offer); this.touch();
     return { shareId, nonce: offer.receiverSecret, receiver: { id: this.identity.id, name: this.identity.name, emoji: this.identity.emoji } };
   }
@@ -155,9 +187,18 @@ export class Engine {
       offer.state = 'failed'; offer.error = 'The sender’s number did not match its commitment. The share was stopped.'; this.toHistory(offer); this.touch();
       throw new HttpError(400, offer.error, 'commit-mismatch');
     }
-    offer.code = comparisonCode({ senderSecret: secret, receiverSecret: offer.receiverSecret, senderFingerprint: offer.senderFingerprint, receiverFingerprint: this.identity.fingerprint });
+    const inputs = { senderSecret: secret, receiverSecret: offer.receiverSecret, senderFingerprint: offer.senderFingerprint, receiverFingerprint: this.identity.fingerprint };
+    offer.code = comparisonCode(inputs); offer.qrProof = qrProof(inputs);
+    offer.codeWaivedUntil = this.codeWaivedUntil(offer);
     offer.state = 'awaiting-user'; offer.updatedAt = now(); this.touch();
-    return { ok: true };
+    return { ok: true, codeNeeded: !offer.codeWaivedUntil };
+  }
+
+  // The 5-minute window counts from the last typed code; shares accepted without a code do not extend it.
+  codeWaivedUntil(offer) {
+    const last = this.verified.get(offer.senderFingerprint);
+    const until = last && last.id === offer.sender.id && this.paired[offer.sender.id]?.fingerprint === offer.senderFingerprint ? last.at + CODE_WINDOW : 0;
+    return until > now() ? until : 0;
   }
 
   offerStatus(offer) {
@@ -201,14 +242,27 @@ export class Engine {
   }
 
   // Receiver's user accepts: the typed code must match, there must be free space, then a token for this share only is issued.
-  async acceptOffer(id, typedCode) {
+  // `scanned` is the text of a QR code from the sender's screen; it replaces typing the code and is checked at full strength.
+  async acceptOffer(id, typedCode, scanned) {
     const offer = this.incoming.get(id);
     if (!offer || offer.state !== 'awaiting-user') throw new Error('This share is no longer waiting for you.');
-    if (String(typedCode || '').trim() !== offer.code) {
+    const qr = scanned ? parseQrPayload(scanned) : null;
+    if (scanned && !qr) throw new Error('That is not a fileER QR code.');
+    if (qr && qr.shareId !== offer.id) throw new Error('That QR code belongs to another share. Scan the one shown for this share.');
+    const typed = String(typedCode || '').trim(), waived = !qr && !typed && offer.codeWaivedUntil > now();
+    const verified = qr ? sameSecret(qr.proof, offer.qrProof) : typed === offer.code;
+    if (!waived && !verified) {
       this.recordFailure(offer.senderFingerprint, offer.address);
-      offer.state = 'failed'; offer.error = 'The code did not match. The share was stopped; someone may be interfering. Ask the sender to try again.';
+      offer.state = 'failed'; offer.error = qr ? 'The QR code did not match. The share was stopped; someone may be interfering. Ask the sender to try again.' : 'The code did not match. The share was stopped; someone may be interfering. Ask the sender to try again.';
       this.toHistory(offer); this.touch();
       throw new Error(offer.error);
+    }
+    if (offer.kind === 'text') {
+      // Nothing to stage or write: the message is shown and kept in history on this device.
+      this.pin(offer.sender, offer.senderFingerprint);
+      if (!waived) this.verified.set(offer.senderFingerprint, { id: offer.sender.id, at: now() });
+      offer.token = randomBytes(32).toString('hex'); offer.state = 'completed'; offer.updatedAt = now(); this.toHistory(offer); this.touch();
+      return;
     }
     fs.mkdirSync(this.stagingDir(offer), { recursive: true });
     const remaining = offer.totalBytes - offer.doneBytes;
@@ -221,6 +275,7 @@ export class Engine {
     for (const file of offer.files) if (!fs.existsSync(this.partPath(offer, file))) fs.closeSync(fs.openSync(this.partPath(offer, file), 'w'));
     this.writeManifest(offer);
     this.pin(offer.sender, offer.senderFingerprint);
+    if (!waived) this.verified.set(offer.senderFingerprint, { id: offer.sender.id, at: now() });
     offer.token = randomBytes(32).toString('hex'); offer.state = 'accepted'; offer.updatedAt = now(); offer.lastChunkAt = now(); this.touch();
   }
   async rejectOffer(id) {
@@ -320,9 +375,23 @@ export class Engine {
     return transfer.id;
   }
 
+  // A text message: same offer, code check and pinning as files, but the text travels in the offer and nothing is written to disk.
+  async sendText(deviceKey, text) {
+    const device = this.deviceByKey(deviceKey);
+    if (!device?.address) throw new Error('That device is not reachable right now.');
+    const message = String(text ?? '');
+    if (!message.trim()) throw new Error('Type a message first.');
+    if (message.length > MAX_TEXT) throw new Error('A message can be up to 65,536 characters. Send longer text as a file.');
+    const transfer = { id: randomUUID(), direction: 'out', kind: 'text', text: message, device: { ...device }, files: [], state: 'connecting', code: '', error: '', createdAt: now(), updatedAt: now(), totalBytes: Buffer.byteLength(message), doneBytes: 0 };
+    this.outgoing.set(transfer.id, transfer); this.touch();
+    void this.runOutgoing(transfer);
+    return transfer.id;
+  }
+
   async resume(id) {
     const transfer = this.outgoing.get(id);
     if (!transfer || !['interrupted', 'failed'].includes(transfer.state)) throw new Error('This transfer cannot be resumed.');
+    if (transfer.kind === 'text') { this.outgoing.delete(id); transfer.id = randomUUID(); this.outgoing.set(transfer.id, transfer); } // a message is simply offered again, as a new share
     const device = this.devices().find(item => item.id && item.id === transfer.device.id) || transfer.device;
     transfer.device = { ...transfer.device, address: device.address || transfer.device.address };
     void this.runOutgoing(transfer);
@@ -355,12 +424,14 @@ export class Engine {
       const pinned = this.paired[info.id];
       if (pinned && pinned.fingerprint !== fingerprint) throw new Error(`${info.name} is paired with a different key. Blocked. If the other device was reinstalled, remove it in Settings › Paired devices.`);
       if (transfer.device.fingerprint && transfer.device.id === info.id && transfer.device.fingerprint !== fingerprint) throw new Error('This device’s key changed since the transfer started. Stopped.');
+      if (transfer.kind === 'text' && !(info.features || []).includes('text')) throw new Error(`${info.name} has an older fileER that cannot receive messages yet. Update it, or send the text as a file.`);
       transfer.device = { ...transfer.device, id: info.id, name: info.name, emoji: info.emoji, fingerprint };
       const secret = newSecret(), expect = { expectFingerprint: fingerprint };
-      const offer = await request(transfer.device.address, 'POST', '/v1/offers', { ...expect, json: { protocol: PROTOCOL_VERSION, shareId: transfer.id, sender: { id: this.identity.id, name: this.identity.name, emoji: this.identity.emoji }, files: transfer.files.map(({ id, path: relative, size, modified }) => ({ id, path: relative, size, modified })), commit: commitment(secret) } });
-      await request(transfer.device.address, 'POST', `/v1/offers/${transfer.id}/reveal`, { ...expect, json: { secret } });
-      const code = comparisonCode({ senderSecret: secret, receiverSecret: offer.data.nonce, senderFingerprint: this.identity.fingerprint, receiverFingerprint: fingerprint });
-      this.setOut(transfer, { state: 'awaiting-receiver', code });
+      const offer = await request(transfer.device.address, 'POST', '/v1/offers', { ...expect, json: { protocol: PROTOCOL_VERSION, shareId: transfer.id, sender: { id: this.identity.id, name: this.identity.name, emoji: this.identity.emoji }, files: transfer.files.map(({ id, path: relative, size, modified }) => ({ id, path: relative, size, modified })), ...(transfer.kind === 'text' ? { kind: 'text', text: transfer.text } : {}), commit: commitment(secret) } });
+      const revealed = await request(transfer.device.address, 'POST', `/v1/offers/${transfer.id}/reveal`, { ...expect, json: { secret } });
+      const inputs = { senderSecret: secret, receiverSecret: offer.data.nonce, senderFingerprint: this.identity.fingerprint, receiverFingerprint: fingerprint };
+      const code = comparisonCode(inputs), qr = qrPayload(transfer.id, qrProof(inputs));
+      this.setOut(transfer, { state: 'awaiting-receiver', code, qr, codeNeeded: revealed.data?.codeNeeded !== false });
       let status;
       for (const started = now(); ;) {
         if (transfer.cancelled) return;
@@ -368,6 +439,7 @@ export class Engine {
         await sleep(900);
         status = (await request(transfer.device.address, 'GET', `/v1/offers/${transfer.id}`, expect)).data;
         if (status.state === 'accepted') break;
+        if (status.state === 'completed' && transfer.kind === 'text') { this.pin(transfer.device, fingerprint); this.setOut(transfer, { state: 'completed', doneBytes: transfer.totalBytes }); this.toHistory(transfer); return; }
         if (status.state === 'rejected') { this.setOut(transfer, { state: 'rejected', error: 'The receiver declined.' }); this.toHistory(transfer); return; }
         if (['failed', 'cancelled'].includes(status.state)) { this.setOut(transfer, { state: status.state === 'failed' ? 'failed' : 'cancelled', error: status.error || 'The receiver stopped the share.' }); this.toHistory(transfer); return; }
       }
@@ -445,10 +517,10 @@ export class Engine {
     this.paired[device.id] = { id: device.id, name: device.name, emoji: device.emoji, fingerprint, pairedAt: this.paired[device.id]?.pairedAt || new Date().toISOString(), lastSeen: new Date().toISOString() };
     saveJson(this.dir, 'paired.json', this.paired);
   }
-  forget(id) { delete this.paired[id]; saveJson(this.dir, 'paired.json', this.paired); this.touch(); }
+  forget(id) { for (const [fingerprint, entry] of this.verified) if (entry.id === id) this.verified.delete(fingerprint); delete this.paired[id]; saveJson(this.dir, 'paired.json', this.paired); this.touch(); }
 
   toHistory(item) {
-    const entry = { id: `${item.id}-${now()}`, shareId: item.id, direction: item.direction, peer: item.direction === 'out' ? { name: item.device.name || item.device.address, emoji: item.device.emoji || '📡' } : { name: item.sender.name, emoji: item.sender.emoji }, state: item.state, error: item.error || '', files: item.files.length, bytes: item.totalBytes, at: new Date().toISOString(), names: item.files.slice(0, 5).map(file => file.path) };
+    const entry = { id: `${item.id}-${now()}`, shareId: item.id, direction: item.direction, peer: item.direction === 'out' ? { name: item.device.name || item.device.address, emoji: item.device.emoji || '📡' } : { name: item.sender.name, emoji: item.sender.emoji }, state: item.state, error: item.error || '', files: item.files.length, bytes: item.totalBytes, at: new Date().toISOString(), names: item.files.slice(0, 5).map(file => file.path), kind: item.kind || 'files', ...(item.kind === 'text' && (item.direction === 'out' || item.state === 'completed') ? { text: item.text } : {}) };
     this.history = [entry, ...this.history].slice(0, 500); saveJson(this.dir, 'history.json', this.history);
   }
   clearHistory() { this.history = []; saveJson(this.dir, 'history.json', []); this.touch(); }
@@ -476,6 +548,7 @@ export class Engine {
     } catch (error) { this.status.discovery = `error: ${error.message}`; }
   }
   async stop() {
+    this.stopped = true; clearTimeout(this.relistenTimer); this.relistenTimer = null;
     clearInterval(this.timer); this.stopDiscovery(); this.client?.destroy();
     const server = this.server; this.server = null;
     if (server) await new Promise(resolve => { server.close(() => resolve()); server.closeAllConnections(); });
@@ -545,6 +618,11 @@ export class Engine {
     }
     for (const transfer of this.outgoing.values()) if (['completed', 'cancelled', 'rejected'].includes(transfer.state) && now() - transfer.updatedAt > 30 * 60 * 1000) this.outgoing.delete(transfer.id);
     if (this.settings.manualDevices.length) void this.refreshManual();
+    // After sleep or a Wi-Fi change the mDNS sockets can be bound to an address that is gone: restart discovery when the addresses change.
+    const addresses = localAddresses().join(',');
+    if (this.lastAddresses !== undefined && addresses !== this.lastAddresses && this.status.peer === 'listening') this.startDiscovery();
+    this.lastAddresses = addresses;
+    if (this.status.peer !== 'listening' && !this.relistenTimer && !this.stopped) this.scheduleRelisten();
   }
   async expirePartials() {
     const root = this.stagingRoot();
@@ -569,8 +647,8 @@ export class Engine {
 
   snapshot() {
     const speed = item => { const s = item.samples || []; if (s.length < 2 || now() - s.at(-1)[0] > 3000) return 0; const [t0, b0] = s[0], [t1, b1] = s.at(-1); return t1 > t0 ? Math.round((b1 - b0) / ((t1 - t0) / 1000)) : 0; };
-    const out = [...this.outgoing.values()].map(item => ({ id: item.id, direction: 'out', peer: { name: item.device.name || item.device.address, emoji: item.device.emoji || '📡', address: item.device.address }, state: item.state, code: item.code, error: item.error, totalBytes: item.totalBytes, doneBytes: item.doneBytes, speed: speed(item), createdAt: item.createdAt, updatedAt: item.updatedAt, files: item.files.slice(0, 200).map(file => ({ path: file.path, size: file.size, state: file.state, error: file.error })), fileCount: item.files.length }));
-    const inc = [...this.incoming.values()].map(item => ({ id: item.id, direction: 'in', peer: { name: item.sender.name, emoji: item.sender.emoji, address: item.address, fingerprint: item.senderFingerprint, paired: Boolean(this.paired[item.sender.id]) }, state: item.state, error: item.error, resume: item.resume, stalled: item.state === 'accepted' && now() - item.lastChunkAt > 60000, totalBytes: item.totalBytes, doneBytes: item.doneBytes, speed: speed(item), createdAt: item.createdAt, updatedAt: item.updatedAt, files: item.files.slice(0, 200).map(file => ({ path: file.path, size: file.size, state: file.state, error: file.error })), fileCount: item.files.length, freeBytes: freeSpace(this.settings.destination) }));
+    const out = [...this.outgoing.values()].map(item => ({ id: item.id, direction: 'out', kind: item.kind || 'files', text: item.kind === 'text' ? item.text : undefined, qr: item.state === 'awaiting-receiver' ? item.qr : undefined, peer: { name: item.device.name || item.device.address, emoji: item.device.emoji || '📡', address: item.device.address }, state: item.state, code: item.code, codeNeeded: item.codeNeeded !== false, error: item.error, totalBytes: item.totalBytes, doneBytes: item.doneBytes, speed: speed(item), createdAt: item.createdAt, updatedAt: item.updatedAt, files: item.files.slice(0, 200).map(file => ({ path: file.path, size: file.size, state: file.state, error: file.error })), fileCount: item.files.length }));
+    const inc = [...this.incoming.values()].map(item => ({ id: item.id, direction: 'in', kind: item.kind || 'files', text: item.kind === 'text' && item.state === 'completed' ? item.text : undefined, textLength: item.kind === 'text' ? item.text.length : undefined, peer: { name: item.sender.name, emoji: item.sender.emoji, address: item.address, fingerprint: item.senderFingerprint, paired: Boolean(this.paired[item.sender.id]) }, state: item.state, codeWaivedUntil: item.state === 'awaiting-user' && item.codeWaivedUntil > now() ? item.codeWaivedUntil : 0, error: item.error, resume: item.resume, stalled: item.state === 'accepted' && now() - item.lastChunkAt > 60000, totalBytes: item.totalBytes, doneBytes: item.doneBytes, speed: speed(item), createdAt: item.createdAt, updatedAt: item.updatedAt, files: item.files.slice(0, 200).map(file => ({ path: file.path, size: file.size, state: file.state, error: file.error })), fileCount: item.files.length, freeBytes: freeSpace(this.settings.destination) }));
     return {
       version: this.version,
       me: { id: this.identity.id, name: this.identity.name, emoji: this.identity.emoji, fingerprint: this.identity.fingerprint, addresses: localAddresses(), port: this.settings.peerPort, platform: PLATFORM },

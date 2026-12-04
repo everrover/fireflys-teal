@@ -44,6 +44,25 @@ enum DeyliProtocol {
         return String(format: "%04d", value % 10000)
     }
 
+    /// QR check: same inputs as the code, full 256-bit strength. Shown as a QR on the sender, scanned by the receiver.
+    static func qrProof(senderSecret: String, receiverSecret: String, senderFingerprint: String, receiverFingerprint: String) -> String {
+        var input = Data("deyli-qr-v1".utf8)
+        input += hexData(senderSecret); input += hexData(receiverSecret)
+        input += hexData(normalizeFingerprint(senderFingerprint)); input += hexData(normalizeFingerprint(receiverFingerprint))
+        return sha256Hex(input)
+    }
+    static func qrPayload(shareId: String, proof: String) -> String { "fileer-verify:1:\(shareId):\(proof)" }
+    static func parseQrPayload(_ text: String) -> (shareId: String, proof: String)? {
+        let parts = text.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 4, parts[0] == "fileer-verify", parts[1] == "1",
+              parts[2].range(of: "^[a-fA-F0-9-]{16,64}$", options: .regularExpression) != nil,
+              parts[3].range(of: "^[a-fA-F0-9]{64}$", options: .regularExpression) != nil else { return nil }
+        return (parts[2].lowercased(), parts[3].lowercased())
+    }
+    /// Announced in GET /v1/info so senders know what an older peer cannot take.
+    static let features = ["text", "qr"]
+    static let maxText = 64 * 1024
+
     static func chunkCount(_ size: Int64) -> Int { Int((size + Int64(chunkSize) - 1) / Int64(chunkSize)) }
     static func chunkRange(_ size: Int64, _ index: Int) -> Range<Int64> {
         let start = Int64(index) * Int64(chunkSize)

@@ -7,7 +7,8 @@
       "senderFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "receiverFingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
       "commitment": "92bfe2f39037df8e648ccbf44774f21e479a12c170107847d26df71c04246467",
-      "code": "1450"
+      "code": "1450",
+      "qrProof": "7c6ead921ff9090b8f9e4e430b7141770eba9616d08b928b2f9621fd50ef3a15"
     },
     {
       "senderSecret": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
@@ -15,7 +16,8 @@
       "senderFingerprint": "1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f",
       "receiverFingerprint": "2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e",
       "commitment": "353cd89d4bcd978c05fb8ab8bc7589109ad72e5e564978985f1a8242f5d8a81a",
-      "code": "0273"
+      "code": "0273",
+      "qrProof": "4ade426a2037902a37b0c72bc7e65888001898cd51d106e92582439a0f2ea053"
     },
     {
       "senderSecret": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
@@ -23,7 +25,8 @@
       "senderFingerprint": "0000000000000000000000000000000000000000000000000000000000000000",
       "receiverFingerprint": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
       "commitment": "faf161c2704f8da299a8ad5d6610416cd01cb99d3a2adee2979113f1aac1cad1",
-      "code": "5860"
+      "code": "5860",
+      "qrProof": "1d8cde11128e678654b1605592d71158bddd34ee476b5be6b5c5baaacc372e72"
     }
   ],
   "paths": [

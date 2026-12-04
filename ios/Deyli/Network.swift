@@ -160,7 +160,11 @@ final class PeerServer {
             case .ready: self?.port = listener?.port?.rawValue ?? 0; self?.onState?("listening", "")
             case .failed(let error):
                 if case .posix(let code) = error, code == .EADDRINUSE, preferredPort != 0 { self?.start(identity: identity, preferredPort: 0, txt: txt, handler: handler, advertise: advertise) }
-                else { self?.onState?("error", error.localizedDescription) }
+                else {
+                    // iOS can tear down a listening socket while the app is suspended (NWError -65569 DefunctConnection).
+                    // The listener cannot come back by itself: drop it and let the app model start a new one.
+                    listener?.cancel(); self?.onState?("error", error.localizedDescription)
+                }
             case .waiting(let error): self?.onState?("waiting", "\(error.localizedDescription). Allow Local Network access for fileER in Settings.")
             default: break
             }
@@ -258,11 +262,16 @@ final class Discovery {
     private var found: [String: NearbyService] = [:]
     private let queue = DispatchQueue(label: "deyli.discovery")
     var ownId = ""
+    /// Set when the browser failed (for example after the app was suspended); the app model restarts it.
+    private(set) var failed = false
+    var isRunning: Bool { browser != nil && !failed }
 
     func start() {
         stop()
         let browser = NWBrowser(for: .bonjourWithTXTRecord(type: DeyliProtocol.serviceType, domain: nil), using: NWParameters())
         browser.browseResultsChangedHandler = { [weak self] results, _ in self?.update(results) }
+        browser.stateUpdateHandler = { [weak self] state in if case .failed = state { self?.failed = true } }
+        failed = false
         browser.start(queue: queue)
         self.browser = browser
     }

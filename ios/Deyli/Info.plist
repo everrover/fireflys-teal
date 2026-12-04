@@ -14,6 +14,7 @@
 	<key>LSRequiresIPhoneOS</key><true/>
 	<key>ITSAppUsesNonExemptEncryption</key><false/>
 	<key>NSLocalNetworkUsageDescription</key><string>fileER finds and connects to your other devices on this Wi-Fi or hotspot to send and receive files directly. Nothing goes to the internet.</string>
+	<key>NSCameraUsageDescription</key><string>fileER uses the camera only to scan the QR code on the sending device, to confirm a share. Nothing is recorded or stored.</string>
 	<key>NSBonjourServices</key><array><string>_deyli._tcp</string></array>
 	<key>UIFileSharingEnabled</key><true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key><true/>

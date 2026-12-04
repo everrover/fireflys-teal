@@ -14,6 +14,10 @@ final class ProtocolTests: XCTestCase {
         for item in try XCTUnwrap(vectors()["code"] as? [[String: String]]) {
             XCTAssertEqual(DeyliProtocol.commitment(item["senderSecret"]!), item["commitment"])
             XCTAssertEqual(DeyliProtocol.comparisonCode(senderSecret: item["senderSecret"]!, receiverSecret: item["receiverSecret"]!, senderFingerprint: item["senderFingerprint"]!, receiverFingerprint: item["receiverFingerprint"]!), item["code"])
+            let proof = DeyliProtocol.qrProof(senderSecret: item["senderSecret"]!, receiverSecret: item["receiverSecret"]!, senderFingerprint: item["senderFingerprint"]!, receiverFingerprint: item["receiverFingerprint"]!)
+            XCTAssertEqual(proof, item["qrProof"])
+            let parsed = DeyliProtocol.parseQrPayload(DeyliProtocol.qrPayload(shareId: "0123456789abcdef", proof: proof))
+            XCTAssertEqual(parsed?.shareId, "0123456789abcdef"); XCTAssertEqual(parsed?.proof, proof)
         }
     }
 

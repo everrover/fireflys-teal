@@ -24,6 +24,20 @@ export function comparisonCode({ senderSecret, receiverSecret, senderFingerprint
   return String(digest.readUInt32BE(0) % 10000).padStart(4, '0');
 }
 
+/** QR check: the same inputs as the code, full 256-bit strength. Shown as a QR on the sender, scanned by the receiver. */
+export function qrProof({ senderSecret, receiverSecret, senderFingerprint, receiverFingerprint }) {
+  return sha256(Buffer.from('deyli-qr-v1'), hex(senderSecret), hex(receiverSecret), hex(normalizeFingerprint(senderFingerprint)), hex(normalizeFingerprint(receiverFingerprint))).toString('hex');
+}
+/** Text inside the QR code: scheme, version, share id, proof. */
+export const qrPayload = (shareId, proof) => `fileer-verify:1:${shareId}:${proof}`;
+export function parseQrPayload(text) {
+  const match = /^fileer-verify:1:([a-f0-9-]{16,64}):([a-f0-9]{64})$/i.exec(String(text || '').trim());
+  return match ? { shareId: match[1].toLowerCase(), proof: match[2].toLowerCase() } : null;
+}
+/** Features this app supports, announced in GET /v1/info so senders know what an older peer cannot take. */
+export const FEATURES = ['text', 'qr'];
+export const MAX_TEXT = 64 * 1024; // characters in one text message
+
 export const chunkCount = size => Math.ceil(size / CHUNK_SIZE);
 export const chunkRange = (size, index) => { const start = index * CHUNK_SIZE; return { start, end: Math.min(size, start + CHUNK_SIZE) }; };
 export const chunkHash = buffer => sha256(buffer).toString('hex');

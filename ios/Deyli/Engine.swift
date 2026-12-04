@@ -38,6 +38,11 @@ final class Transfer: Identifiable {
     var samples: [(Date, Int64)] = []
     var resume = false
     var cancelled = false
+    /// "files" or "text". A text share carries the message in the offer and writes nothing to disk.
+    var kind = "files"
+    var text = ""
+    var qr = ""          // sender: the QR payload shown next to the code
+    var qrProof = ""     // receiver: what a scanned QR must contain
     // Receiver only
     var commit = ""
     var receiverSecret = ""
@@ -59,7 +64,7 @@ final class Transfer: Identifiable {
 }
 
 struct PairedDevice: Codable, Identifiable { var id: String, name: String, emoji: String, fingerprint: String, pairedAt: Date }
-struct HistoryEntry: Codable, Identifiable { var id: String, direction: String, peerName: String, peerEmoji: String, state: String, error: String, files: Int, bytes: Int64, at: Date, names: [String] }
+struct HistoryEntry: Codable, Identifiable { var id: String, direction: String, peerName: String, peerEmoji: String, state: String, error: String, files: Int, bytes: Int64, at: Date, names: [String], kind: String? = nil, text: String? = nil }
 struct Device: Identifiable, Equatable {
     var key: String, id: String, name: String, emoji: String, fingerprint: String, address: String, source: String, online: Bool, error: String = "", paired = false, keyChanged = false, protocolMismatch = false, platform = ""
     var identifier: String { key }
@@ -141,7 +146,7 @@ final class AppModel: ObservableObject {
 
     func startNetworking() {
         guard let identity else { return }
-        server.onState = { [weak self] state, error in DispatchQueue.main.async { self?.status = (state, error); self?.bump() } }
+        server.onState = { [weak self] state, error in DispatchQueue.main.async { self?.serverState(state, error) } }
         server.start(identity: identity, preferredPort: UInt16(preferredPort), txt: ["v": "\(DeyliProtocol.version)", "id": identity.id, "name": identity.name, "emoji": identity.emoji, "fp": identity.fingerprint, "os": DeviceKind.local], handler: self, advertise: discoveryOn)
         discovery.ownId = identity.id
         discovery.onChange = { [weak self] found in self?.nearby = found; self?.rebuildDevices() }
@@ -152,6 +157,56 @@ final class AppModel: ObservableObject {
     }
 
     var port: UInt16 { server.port }
+
+    // MARK: Recovery
+    // iOS may close the listening socket while the app is in the background (NWError -65569 DefunctConnection).
+    // A failed listener is restarted with a growing delay (2, 4, 8 … 30 s) while the app is active, and at once when
+    // it comes back to the foreground or the user taps Retry.
+    private var recoveryAttempts = 0
+    private var recoveryTask: Task<Void, Never>?
+    private var isActive = true
+
+    private func serverState(_ state: String, _ error: String) {
+        if state == "error" {
+            recoveryAttempts += 1
+            let delay = min(30, 1 << min(recoveryAttempts, 5))
+            status = ("reconnecting", recoveryAttempts <= 3 ? "The receiving connection was closed (often after fileER was in the background). Reconnecting…" : "Still cannot receive: \(error). Retrying every \(delay) s.")
+            recoveryTask?.cancel()
+            recoveryTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(delay))
+                guard let self, !Task.isCancelled, self.isActive, self.status.peer != "listening" else { return }
+                self.startNetworking()
+            }
+        } else {
+            if state == "listening" { recoveryAttempts = 0; recoveryTask?.cancel() }
+            status = (state, error)
+        }
+        bump()
+    }
+
+    /// Retry button and returning to the foreground: restart whatever is not working now.
+    func retryNetworking() {
+        guard identity != nil, localNetworkExplained, status.peer != "starting" else { return }
+        recoveryTask?.cancel(); recoveryAttempts = 0
+        if status.peer != "listening" { status = ("reconnecting", "Reconnecting…"); startNetworking() }
+        else if discoveryOn && !discovery.isRunning { discovery.start() }
+        Task { await refreshManual() }
+    }
+
+    func becameActive() { isActive = true; retryNetworking() }
+
+    /// Re-scan (Devices screen button and pull to refresh): search the network again from scratch, so devices whose
+    /// address changed are looked up again, re-check devices added by address, and restart receiving if it stopped.
+    @Published private(set) var scanning = false
+    func rescan() async {
+        guard identity != nil, localNetworkExplained, !scanning else { return }
+        scanning = true; defer { scanning = false }
+        if status.peer != "listening" { retryNetworking() }
+        else if discoveryOn { probedPlatforms.removeAll(); discovery.start() }
+        await refreshManual()
+        rebuildDevices()
+        try? await Task.sleep(for: .seconds(2)) // give Bonjour a moment to answer before the button settles
+    }
 
     private var tickCount = 0
     private func tick() {
@@ -253,7 +308,7 @@ final class AppModel: ObservableObject {
     }
 
     private func addHistory(_ transfer: Transfer) {
-        let entry = HistoryEntry(id: "\(transfer.id)-\(Date().timeIntervalSince1970)", direction: transfer.direction, peerName: transfer.peer.name.isEmpty ? transfer.peer.address : transfer.peer.name, peerEmoji: transfer.peer.emoji, state: transfer.state, error: transfer.error, files: transfer.files.count, bytes: transfer.totalBytes, at: Date(), names: transfer.files.prefix(5).map(\.path))
+        let entry = HistoryEntry(id: "\(transfer.id)-\(Date().timeIntervalSince1970)", direction: transfer.direction, peerName: transfer.peer.name.isEmpty ? transfer.peer.address : transfer.peer.name, peerEmoji: transfer.peer.emoji, state: transfer.state, error: transfer.error, files: transfer.files.count, bytes: transfer.totalBytes, at: Date(), names: transfer.files.prefix(5).map(\.path), kind: transfer.kind, text: transfer.kind == "text" && (transfer.direction == "out" || transfer.state == "completed") ? transfer.text : nil)
         history = Array(([entry] + history).prefix(500)); Self.save(history, "history.json")
         transfer.updatedAt = Date(); bump()
         if !transfers.contains(where: { $0.isLive }) { endBackgroundTask() }
@@ -272,6 +327,7 @@ final class AppModel: ObservableObject {
     // MARK: Background
 
     func enteredBackground() {
+        isActive = false
         guard transfers.contains(where: { $0.isLive }), backgroundTask == .invalid else { return }
         backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "fileER transfer") { [weak self] in Task { @MainActor in self?.endBackgroundTask() } }
     }
@@ -289,7 +345,7 @@ final class AppModel: ObservableObject {
 
     fileprivate func info() -> [String: Any] {
         guard let identity else { return [:] }
-        return ["protocol": DeyliProtocol.version, "id": identity.id, "name": identity.name, "emoji": identity.emoji, "fingerprint": identity.fingerprint, "platform": DeviceKind.local]
+        return ["protocol": DeyliProtocol.version, "id": identity.id, "name": identity.name, "emoji": identity.emoji, "fingerprint": identity.fingerprint, "platform": DeviceKind.local, "features": DeyliProtocol.features]
     }
 
     fileprivate func receiveOffer(_ body: [String: Any], fingerprint: String, address: String) throws -> [String: Any] {
@@ -302,7 +358,10 @@ final class AppModel: ObservableObject {
         guard shareId.range(of: "^[a-fA-F0-9-]{16,64}$", options: .regularExpression) != nil else { throw HTTPFail(status: 400, message: "Invalid share id.") }
         let commit = body["commit"] as? String ?? ""
         guard commit.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil else { throw HTTPFail(status: 400, message: "Invalid commitment.") }
-        guard let rawFiles = body["files"] as? [[String: Any]], !rawFiles.isEmpty, rawFiles.count <= 50000 else { throw HTTPFail(status: 400, message: "An offer needs between 1 and 50,000 files.") }
+        let isText = body["kind"] as? String == "text", text = body["text"] as? String ?? ""
+        if isText { guard !text.isEmpty, text.utf16.count <= DeyliProtocol.maxText else { throw HTTPFail(status: 400, message: "A text message needs 1 to 65,536 characters.") } }
+        let rawFiles = isText ? [] : body["files"] as? [[String: Any]] ?? []
+        guard isText || (!rawFiles.isEmpty && rawFiles.count <= 50000) else { throw HTTPFail(status: 400, message: "An offer needs between 1 and 50,000 files.") }
         var files: [FileEntry] = []
         for (index, raw) in rawFiles.enumerated() {
             guard let size = (raw["size"] as? NSNumber)?.int64Value, size >= 0 else { throw HTTPFail(status: 400, message: "Invalid file size.") }
@@ -318,7 +377,8 @@ final class AppModel: ObservableObject {
         if peer.name.isEmpty { peer.name = "Unknown device" }
         let transfer = Transfer(id: shareId, direction: "in", peer: peer, files: files, state: "verifying")
         transfer.commit = commit; transfer.receiverSecret = DeyliProtocol.newSecret()
-        transfer.resume = loadResume(transfer)
+        if isText { transfer.kind = "text"; transfer.text = text; transfer.totalBytes = Int64(text.utf8.count) }
+        transfer.resume = isText ? false : loadResume(transfer)
         transfers.insert(transfer, at: 0); bump()
         return ["shareId": shareId, "nonce": transfer.receiverSecret, "receiver": ["id": identity!.id, "name": identity!.name, "emoji": identity!.emoji]]
     }
@@ -337,6 +397,7 @@ final class AppModel: ObservableObject {
             throw HTTPFail(status: 400, message: transfer.error, code: "commit-mismatch")
         }
         transfer.code = DeyliProtocol.comparisonCode(senderSecret: secret, receiverSecret: transfer.receiverSecret, senderFingerprint: transfer.peer.fingerprint, receiverFingerprint: identity!.fingerprint)
+        transfer.qrProof = DeyliProtocol.qrProof(senderSecret: secret, receiverSecret: transfer.receiverSecret, senderFingerprint: transfer.peer.fingerprint, receiverFingerprint: identity!.fingerprint)
         transfer.state = "awaiting-user"; transfer.updatedAt = Date(); bump()
     }
 
@@ -375,12 +436,26 @@ final class AppModel: ObservableObject {
         if let data = try? JSONSerialization.data(withJSONObject: manifest) { try? data.write(to: stagingDir(transfer).appendingPathComponent("manifest.json"), options: .atomic) }
     }
 
-    func accept(_ transfer: Transfer, code: String) throws {
+    /// `scanned` is the text of the QR code on the sender's screen; it replaces typing the code and is checked at full strength.
+    func accept(_ transfer: Transfer, code: String, scanned: String? = nil) throws {
         guard transfer.state == "awaiting-user" else { throw DeyliError.message("This share is no longer waiting for you.") }
-        guard code.trimmingCharacters(in: .whitespaces) == transfer.code else {
+        var qr: (shareId: String, proof: String)?
+        if let scanned {
+            guard let parsed = DeyliProtocol.parseQrPayload(scanned) else { throw DeyliError.message("That is not a fileER QR code.") }
+            guard parsed.shareId == transfer.id.lowercased() else { throw DeyliError.message("That QR code belongs to another share. Scan the one shown for this share.") }
+            qr = parsed
+        }
+        let verified = qr.map { $0.proof == transfer.qrProof && !transfer.qrProof.isEmpty } ?? (code.trimmingCharacters(in: .whitespaces) == transfer.code)
+        guard verified else {
             recordFailure(transfer.peer.fingerprint, transfer.peer.address)
-            transfer.state = "failed"; transfer.error = "The code did not match. The share was stopped; someone may be interfering. Ask the sender to try again."
+            transfer.state = "failed"; transfer.error = qr != nil ? "The QR code did not match. The share was stopped; someone may be interfering. Ask the sender to try again." : "The code did not match. The share was stopped; someone may be interfering. Ask the sender to try again."
             addHistory(transfer); throw DeyliError.message(transfer.error)
+        }
+        if transfer.kind == "text" {
+            // Nothing to stage or write: the message is shown here and kept in history on this device.
+            pin(transfer.peer, transfer.peer.fingerprint)
+            transfer.token = DeyliProtocol.newSecret(); transfer.state = "completed"; transfer.doneBytes = transfer.totalBytes; addHistory(transfer)
+            return
         }
         try FileManager.default.createDirectory(at: stagingDir(transfer), withIntermediateDirectories: true)
         let remaining = transfer.totalBytes - transfer.doneBytes
@@ -506,8 +581,26 @@ final class AppModel: ObservableObject {
         files.append(FileEntry(id: "\(files.count)", path: relative, size: Int64(values.fileSize ?? 0), modified: Int64(((values.contentModificationDate ?? Date()).timeIntervalSince1970 * 1000).rounded(.down)), source: url))
     }
 
+    /// A text message: same offer, code check and pinning as files; the text travels in the offer.
+    func sendText(to device: Device, text: String) throws {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw DeyliError.message("Type a message first.") }
+        guard text.utf16.count <= DeyliProtocol.maxText else { throw DeyliError.message("A message can be up to 65,536 characters. Send longer text as a file.") }
+        startText(Peer(id: device.id, name: device.name, emoji: device.emoji, fingerprint: "", address: device.address), text)
+    }
+    private func startText(_ peer: Peer, _ text: String) {
+        let transfer = Transfer(id: UUID().uuidString.lowercased(), direction: "out", peer: peer, files: [], state: "connecting")
+        transfer.kind = "text"; transfer.text = text; transfer.totalBytes = Int64(text.utf8.count)
+        transfers.insert(transfer, at: 0); bump()
+        Task { await runOutgoing(transfer) }
+    }
+
     func resume(_ transfer: Transfer) {
         guard ["interrupted", "failed"].contains(transfer.state) else { return }
+        if transfer.kind == "text" { // a message is simply offered again, as a new share
+            var peer = transfer.peer
+            if let device = devices.first(where: { !$0.id.isEmpty && $0.id == peer.id }) { peer.address = device.address }
+            transfers.removeAll { $0 === transfer }; startText(peer, transfer.text); return
+        }
         if let device = devices.first(where: { !$0.id.isEmpty && $0.id == transfer.peer.id }) { transfer.peer.address = device.address }
         Task { await runOutgoing(transfer) }
     }
@@ -537,12 +630,15 @@ final class AppModel: ObservableObject {
             guard peerId != identity.id else { throw DeyliError.message("That address is this device.") }
             if let pin = paired[peerId], pin.fingerprint != fingerprint { throw DeyliError.message("\(info["name"] as? String ?? "This device") is paired with a different key. Blocked. If it was reinstalled, remove it in Settings › Paired devices.") }
             if !transfer.peer.fingerprint.isEmpty, transfer.peer.id == peerId, transfer.peer.fingerprint != fingerprint { throw DeyliError.message("This device’s key changed since the transfer started. Stopped.") }
+            if transfer.kind == "text", !((info["features"] as? [String]) ?? []).contains("text") { throw DeyliError.message("\(info["name"] as? String ?? "That device") has an older fileER that cannot receive messages yet. Update it, or send the text as a file.") }
             transfer.peer = Peer(id: peerId, name: info["name"] as? String ?? "", emoji: info["emoji"] as? String ?? "📡", fingerprint: fingerprint, address: transfer.peer.address)
             let secret = DeyliProtocol.newSecret()
-            let offer: [String: Any] = ["protocol": DeyliProtocol.version, "shareId": transfer.id, "sender": ["id": identity.id, "name": identity.name, "emoji": identity.emoji], "files": transfer.files.map { ["id": $0.id, "path": $0.path, "size": $0.size, "modified": $0.modified] }, "commit": DeyliProtocol.commitment(secret)]
+            var offer: [String: Any] = ["protocol": DeyliProtocol.version, "shareId": transfer.id, "sender": ["id": identity.id, "name": identity.name, "emoji": identity.emoji], "files": transfer.files.map { ["id": $0.id, "path": $0.path, "size": $0.size, "modified": $0.modified] }, "commit": DeyliProtocol.commitment(secret)]
+            if transfer.kind == "text" { offer["kind"] = "text"; offer["text"] = transfer.text }
             let (answer, _) = try await client.request(transfer.peer.address, "POST", "/v1/offers", json: offer, expect: fingerprint)
             _ = try await client.request(transfer.peer.address, "POST", "/v1/offers/\(transfer.id)/reveal", json: ["secret": secret], expect: fingerprint)
             transfer.code = DeyliProtocol.comparisonCode(senderSecret: secret, receiverSecret: answer["nonce"] as? String ?? "", senderFingerprint: identity.fingerprint, receiverFingerprint: fingerprint)
+            transfer.qr = DeyliProtocol.qrPayload(shareId: transfer.id, proof: DeyliProtocol.qrProof(senderSecret: secret, receiverSecret: answer["nonce"] as? String ?? "", senderFingerprint: identity.fingerprint, receiverFingerprint: fingerprint))
             setOut(transfer, "awaiting-receiver")
             let started = Date()
             var status: [String: Any] = [:]
@@ -553,6 +649,7 @@ final class AppModel: ObservableObject {
                 status = try await client.request(transfer.peer.address, "GET", "/v1/offers/\(transfer.id)", expect: fingerprint).json
                 let state = status["state"] as? String ?? ""
                 if state == "accepted" { break }
+                if state == "completed", transfer.kind == "text" { pin(transfer.peer, fingerprint); transfer.doneBytes = transfer.totalBytes; setOut(transfer, "completed"); addHistory(transfer); return }
                 if state == "rejected" { setOut(transfer, "rejected", error: "The receiver declined."); addHistory(transfer); releaseScope(transfer); return }
                 if state == "failed" || state == "cancelled" { setOut(transfer, state, error: status["error"] as? String ?? "The receiver stopped the share."); addHistory(transfer); releaseScope(transfer); return }
             }
