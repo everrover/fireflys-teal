@@ -19,6 +19,8 @@ export const defaultSettings = () => ({
   destination: process.env.DEYLI_DESTINATION || path.join(os.homedir(), 'Downloads', 'fileER'),
   discovery: process.env.DEYLI_DISCOVERY !== '0',
   peerPort: Number(process.env.DEYLI_PEER_PORT) || 53317,
+  // Folder for partial files while receiving; '' = inside the destination. fileER always works in its own .deyli-staging subfolder.
+  staging: process.env.DEYLI_STAGING || '',
   verification: 'code',
   guests: false,
   manualDevices: [],

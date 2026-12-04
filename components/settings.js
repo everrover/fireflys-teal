@@ -11,7 +11,7 @@ function Panel({ number, title, small, open, onToggle, children }) {
   return <section className={`panel settings-panel ${open ? 'open' : 'collapsed'}`}><div className="panel-head"><button type="button" className="panel-toggle" aria-expanded={open} aria-controls={bodyId} onClick={onToggle}><span className="panel-number">{number}</span><h2>{title}</h2>{small && <small>{small}</small>}<span className="panel-chevron" aria-hidden="true">⌄</span></button></div><div className="panel-body" id={bodyId} role="region" aria-label={title} hidden={!open}>{children}</div></section>;
 }
 
-const fromState = state => ({ name: state.me.name, emoji: state.me.emoji, destination: state.settings.destination, peerPort: String(state.settings.peerPort), discovery: state.settings.discovery });
+const fromState = state => ({ name: state.me.name, emoji: state.me.emoji, destination: state.settings.destination, staging: state.settings.staging || '', peerPort: String(state.settings.peerPort), discovery: state.settings.discovery });
 
 export function Settings({ app }) {
   const { state } = app;
@@ -25,6 +25,7 @@ export function Settings({ app }) {
       if (draft.name !== saved.name || draft.emoji !== saved.emoji) await api('/api/identity', { method: 'PATCH', body: { name: draft.name, emoji: draft.emoji } });
       const patch = {};
       if (draft.destination !== saved.destination) patch.destination = draft.destination;
+      if (draft.staging !== saved.staging) patch.staging = draft.staging;
       if (draft.peerPort !== saved.peerPort) patch.peerPort = Number(draft.peerPort);
       if (draft.discovery !== saved.discovery) patch.discovery = draft.discovery;
       if (Object.keys(patch).length) await api('/api/settings', { method: 'PATCH', body: patch });
@@ -51,9 +52,12 @@ export function Settings({ app }) {
           <label className="check-row muted"><input type="radio" name="verification" disabled /> QR code — not available on desktop yet</label></div>
         <small>Every share is confirmed on both devices, resumes included; there is no auto-accept. A wrong code stops the share, warns both people and blocks retries from that device for 10 minutes after 3 failures.</small>
       </Panel>
-      <Panel {...section('04')} title="Receiving and staging" small="DESTINATION">
+      <Panel {...section('04')} title="Receiving and staging" small={state.settings.staging ? "DESTINATION + STAGING" : "DESTINATION"}>
         <div className="field"><label htmlFor="destination">Save received files in</label><input id="destination" required {...field('destination')} />
-          <small>Partial files are kept in a hidden <code>.deyli-staging</code> folder on the same drive and moved into place only after every chunk is verified. Existing files are never overwritten: a number is added to the name. Abandoned partials are deleted after 7 days. Files are not opened automatically and are not encrypted at rest.</small></div>
+          <small>Existing files are never overwritten: a number is added to the name. Files are not opened automatically and are not encrypted at rest.</small></div>
+        <div className="field"><label htmlFor="staging">Staging folder for partial files</label><input id="staging" placeholder={`Same as above (${state.settings.destination})`} {...field('staging')} />
+          <small>Files being received are written here, in a hidden <code>.deyli-staging</code> folder, and moved into place only after every chunk is verified. Leave empty to use the folder above. A folder on another drive works, but each file is then copied when it finishes, which takes longer and needs free space on both drives. Abandoned partials are deleted after 7 days. Partials already started in the old folder are not moved, so those shares start over.</small>
+          {draft.staging && <div className="actions"><button type="button" className="btn small" onClick={() => setDraft(previous => ({ ...previous, staging: '' }))}>Use the default ↺</button></div>}</div>
         <small>Free space here: {formatBytes(state.transfers.find(item => item.freeBytes !== undefined)?.freeBytes ?? null)}</small>
       </Panel>
       <Panel {...section('05')} title="Browser guests" small="OFF">

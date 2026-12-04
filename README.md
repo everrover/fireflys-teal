@@ -4,6 +4,8 @@ File sharing over a local network or hotspot, for files of many GB. No internet,
 
 **Status:** working desktop host (Next.js on Node.js) and iOS app. Android and browser guests are not built yet.
 
+Picking this up on another machine, or for Windows and Android? Start with [HANDOFF.md](HANDOFF.md).
+
 ## Running
 
 Needs Node.js 24 (`.nvmrc`). The desktop app is a local web UI at http://localhost:3003; the peer server listens on port 53317 for other devices.
@@ -167,6 +169,7 @@ Plain HTTP is readable and alterable by others on the network. Trusted networks 
 - One partial file per file, with a record of verified chunks
 - Backpressure when disk is slower than network
 - At most 3 parallel streams to start
+- Staging folder is changeable on desktop (Settings › 04, or `DEYLI_STAGING`); partials always go in its `.deyli-staging` subfolder, and a staging folder on another drive means each finished file is copied across
 - Delete on cancel; expire abandoned partials after 7 days
 - Senders read originals in place
 

@@ -56,6 +56,23 @@ test('sending again never overwrites', async () => {
   assert.ok(fs.existsSync(path.join(root, 'b', 'received', 'note (1).txt')));
 });
 
+test('a custom staging folder is used, then the files move into the destination', async () => {
+  const staging = path.join(root, 'b-staging');
+  b.updateSettings({ staging });
+  try {
+    const big = path.join(source, 'big.bin');
+    const { id, transfer } = await offer([big]);
+    await b.acceptOffer(id, transfer.code);
+    assert.ok(fs.existsSync(path.join(staging, '.deyli-staging', id)), 'partials go to the chosen folder');
+    await waitFor(() => transfer.state === 'completed', 'completed');
+    const arrived = b.incoming.get(id).files[0].finalPath;
+    assert.equal(path.dirname(arrived), path.join(root, 'b', 'received'));
+    assert.equal(hashFile(arrived), hashFile(big));
+    assert.equal(fs.existsSync(path.join(staging, '.deyli-staging', id)), false, 'staging cleaned');
+  } finally { b.updateSettings({ staging: '' }); }
+  assert.equal(b.settings.staging, '', 'empty means the default again');
+});
+
 test('a wrong code stops the share on both sides', async () => {
   const { id, transfer } = await offer([path.join(source, 'nested', 'note.txt')]);
   const wrong = String((Number(transfer.code) + 1) % 10000).padStart(4, '0');

@@ -16,6 +16,15 @@ const STAGING = '.deyli-staging';
 const OFFER_TTL = 10 * 60 * 1000, PARTIAL_TTL = 7 * 864e5, FAIL_WINDOW = 10 * 60 * 1000, FAIL_LIMIT = 3;
 const MAX_FILES = 50000, MAX_JSON = 16 * 1024 * 1024;
 const now = () => Date.now();
+const sameDrive = (a, b) => { try { return fs.statSync(a).dev === fs.statSync(b).dev; } catch { return false; } };
+// Rename when staging and destination share a drive; otherwise copy (never over an existing file) and remove the partial.
+async function moveInto(from, to) {
+  try { await fsp.rename(from, to); } catch (error) {
+    if (error.code !== 'EXDEV') throw error;
+    try { await fsp.copyFile(from, to, fs.constants.COPYFILE_EXCL); } catch (copyError) { if (copyError.code !== 'EEXIST') await fsp.rm(to, { force: true }).catch(() => {}); throw copyError; }
+    await fsp.rm(from, { force: true });
+  }
+}
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const sha = value => createHash('sha256').update(value).digest('hex');
 const sameSecret = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && timingSafeEqual(x, y); };
@@ -158,7 +167,10 @@ export class Engine {
     if (!sameSecret(token, offer.token)) throw new HttpError(401, 'Invalid share token.');
   }
 
-  stagingDir(offer) { return path.join(this.settings.destination, STAGING, offer.id); }
+// Partials live in a .deyli-staging subfolder of the chosen staging folder (default: the destination), never loose in it,
+  // so expiring old partials can only ever delete fileER's own share folders.
+  stagingRoot() { return path.join(this.settings.staging || this.settings.destination, STAGING); }
+  stagingDir(offer) { return path.join(this.stagingRoot(), offer.id); }
   partPath(offer, file) { return path.join(this.stagingDir(offer), `${sha(file.id).slice(0, 24)}.part`); }
 
   loadResume(offer) {
@@ -195,8 +207,12 @@ export class Engine {
     }
     fs.mkdirSync(this.stagingDir(offer), { recursive: true });
     const remaining = offer.totalBytes - offer.doneBytes;
-    const stats = fs.statfsSync(this.settings.destination);
-    if (stats.bavail * stats.bsize < remaining + 64 * 1024 * 1024) { offer.state = 'failed'; offer.error = `Not enough free space: ${formatBytes(remaining)} needed.`; this.toHistory(offer); this.touch(); throw new Error(offer.error); }
+    // Staging needs room for what is left to receive; a destination on another drive also needs room for the finished copies.
+    const margin = 64 * 1024 * 1024, free = dir => { const stats = fs.statfsSync(dir); return stats.bavail * stats.bsize; };
+    fs.mkdirSync(this.settings.destination, { recursive: true });
+    const lacking = free(this.stagingRoot()) < remaining + margin ? `Not enough free space in the staging folder: ${formatBytes(remaining)} needed.`
+      : !sameDrive(this.stagingRoot(), this.settings.destination) && free(this.settings.destination) < offer.totalBytes + margin ? `Not enough free space in the destination: ${formatBytes(offer.totalBytes)} needed.` : '';
+    if (lacking) { offer.state = 'failed'; offer.error = lacking; this.toHistory(offer); this.touch(); throw new Error(offer.error); }
     for (const file of offer.files) if (!fs.existsSync(this.partPath(offer, file))) fs.closeSync(fs.openSync(this.partPath(offer, file), 'w'));
     this.writeManifest(offer);
     this.pin(offer.sender, offer.senderFingerprint);
@@ -247,7 +263,7 @@ export class Engine {
     if ((await fsp.stat(this.partPath(offer, file))).size !== file.size) throw new HttpError(409, 'Size mismatch after writing.');
     const target = await uniquePath(path.join(this.settings.destination, ...file.segments));
     await fsp.mkdir(path.dirname(target), { recursive: true });
-    await fsp.rename(this.partPath(offer, file), target);
+    await moveInto(this.partPath(offer, file), target);
     file.state = 'done'; file.finalPath = target; this.writeManifest(offer); this.touch();
     if (offer.files.every(item => item.state !== 'pending')) await this.closeIncoming(offer, offer.files.some(item => item.state === 'error') ? 'partial' : 'completed');
     return { name: path.relative(this.settings.destination, target) };
@@ -496,6 +512,13 @@ export class Engine {
     const before = this.settings;
     const next = { ...before };
     if (patch.destination !== undefined) { const value = path.resolve(String(patch.destination).replace(/^~(?=$|\/)/, os.homedir())); fs.mkdirSync(value, { recursive: true }); fs.accessSync(value, fs.constants.W_OK); next.destination = value; }
+    if (patch.staging !== undefined) {
+      const raw = String(patch.staging).trim();
+      const value = raw ? path.resolve(raw.replace(/^~(?=$|\/)/, os.homedir())) : '';
+      if (value !== before.staging && [...this.incoming.values()].some(offer => offer.state === 'accepted')) throw new Error('Finish or cancel the files being received before changing the staging folder.');
+      if (value) { fs.mkdirSync(value, { recursive: true }); fs.accessSync(value, fs.constants.W_OK); }
+      next.staging = value;
+    }
     if (patch.discovery !== undefined) next.discovery = Boolean(patch.discovery);
     if (patch.peerPort !== undefined) { const port = Number(patch.peerPort); if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Port must be between 1024 and 65535.'); next.peerPort = port; }
     if (patch.manualDevices !== undefined) next.manualDevices = patch.manualDevices;
@@ -519,7 +542,7 @@ export class Engine {
     if (this.settings.manualDevices.length) void this.refreshManual();
   }
   async expirePartials() {
-    const root = path.join(this.settings.destination, STAGING);
+    const root = this.stagingRoot();
     for (const name of await fsp.readdir(root).catch(() => [])) {
       const dir = path.join(root, name), stat = await fsp.stat(dir).catch(() => null);
       if (stat && now() - stat.mtimeMs > PARTIAL_TTL) await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
