@@ -45,6 +45,34 @@ cd android
 
 Received files go to Downloads › fileER. Send from the Devices screen (files or a whole folder), or share files to fileER from any app.
 
+#### Testing on your own phone
+
+There is no Play Store build yet; a test build is an APK signed with this PC's Android debug key. Build it (Windows PowerShell, from the repo root; on macOS/Linux use `./gradlew` and your own `JAVA_HOME`):
+
+```powershell
+$env:JAVA_HOME = "$env:USERPROFILE\.jdks\jdk-17.0.21.1+2"   # any JDK 17+
+cd android; .\gradlew.bat assembleDebug; cd ..
+Copy-Item android\app\build\outputs\apk\debug\app-debug.apk release\fileER-android-debug.apk
+```
+
+The APK is `release/fileER-android-debug.apk` (about 30 MB; `release/` and `*.apk` are git-ignored). Then install it in one of two ways:
+
+**A. Over USB (adb)** — quickest for repeated builds.
+1. On the phone: Settings › About phone › tap **Build number** 7 times to turn on Developer options. Then Settings › System › Developer options › turn on **USB debugging**.
+2. Connect the phone with a USB cable and tap **Allow** on the "Allow USB debugging?" prompt on the phone.
+3. On the PC: `adb devices` should list the phone as `device` (adb is in `%LOCALAPPDATA%\Android\Sdk\platform-tools`). Install with `adb install -r release\fileER-android-debug.apk`, or build and install in one step with `.\gradlew.bat installDebug` in `android/`.
+
+**B. Copy the file** — no developer options needed.
+1. Put `fileER-android-debug.apk` on the phone: USB file transfer into Download, Google Drive, or send it to yourself.
+2. On the phone, open it from Files › Downloads. Android asks to allow installing from that app (Files, Drive, Chrome…): turn on **Allow from this source**, go back, tap **Install**.
+3. Play Protect may warn that the app is unknown; choose **Install anyway** (it is your own build). Some phones ask to scan it first; either answer is fine.
+
+After installing:
+- Open fileER, allow notifications, and keep the phone on the same Wi-Fi as the other device. The desktop should appear under Devices within a few seconds; if the network blocks discovery, add it by the address shown in its top bar.
+- The camera permission is asked only when you tap **Scan QR code instead**.
+- Updating: install a newer APK over the old one (same PC = same debug key); the device key, paired devices and history are kept.
+- An APK built on another PC has a different debug key, so Android refuses to update ("App not installed" / "package conflicts"). Uninstall first. That deletes fileER's data, including its device key, so other devices see a new key: forget the phone in their Settings › Paired devices before sharing again.
+
 Tests: `npm test` (protocol vectors and end-to-end transfers between two in-process engines: folder, no overwrite, wrong code, drop and resume, changed key).
 
 iOS (needs Xcode and [XcodeGen](https://github.com/yonaskolb/XcodeGen)):
