@@ -32,7 +32,7 @@ Another program, or another copy of fileER, already uses that port. fileER keeps
 - If codes keep failing although you type them correctly, stop and check that you are really connected to the device you think you are.
 
 ### Didn't need to type a code this time
-After you type a correct code, the desktop app trusts that same device (same key) for 5 minutes. During that time its shares only need you to tap **Accept**. After 5 minutes, after restarting the app, or after you forget the device, the code is asked again. The iPhone, iPad and Android apps currently ask for the code every time.
+After you type a correct code, the desktop app trusts that same device (same key) for 5 minutes. During that time its shares only need you to tap **Accept**. After 5 minutes, after restarting the app, or after you forget the device, the code is asked again. The iPhone, iPad and Android apps currently ask for the code every time (scanning the QR code is the quick way there).
 
 ### "The QR code did not match" / "That QR code belongs to another share"
 - *Belongs to another share:* you scanned an old QR code, or one for a different share. Nothing happened; scan the code that is on the sender's screen now.
@@ -40,12 +40,12 @@ After you type a correct code, the desktop app trusts that same device (same key
 - *"That is not a fileER QR code."* The camera read some other QR code.
 
 ### "Scan QR code" is missing, or the camera stays black
-- In the web app, scanning needs Chrome or Edge (BarcodeDetector) and a camera. In Firefox and Safari, type the 4-digit code.
-- The browser or system must allow camera access: in the browser's site settings, or on iPhone/iPad in Settings › fileER › Camera, or on Mac in System Settings › Privacy & Security › Camera.
+- Scanning needs a camera. Without one (most desktop PCs), type the 4-digit code.
+- The browser or system must allow camera access: in the browser's site settings, on iPhone/iPad in Settings › fileER › Camera, on Android in Settings › Apps › fileER › Permissions, on Mac in System Settings › Privacy & Security › Camera, on Windows in Settings › Privacy & security › Camera (also "Let desktop apps access your camera" for the Windows app).
 - The page must be opened as `localhost`; browsers block the camera on plain-HTTP addresses.
 
 ### "… has an older fileER that cannot receive messages yet."
-The other device does not list `text` in its features (the current Android app, or an older build). Update it, or send the text as a file.
+The other device does not list `text` in its features (an older build of fileER). Update it, or send the text as a file.
 
 ### "This device name is known with a different key. Blocked."
 You paired with this device before, and it now has a different key. This usually means the other app was reinstalled or its data was reset. It can also mean a different device is pretending to be it.

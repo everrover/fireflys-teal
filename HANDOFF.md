@@ -8,11 +8,13 @@ Notes for picking this project up on another machine (or in a new Claude session
 
 - **Desktop host** (Next.js 16 + Node 24, `src/`, `app/`, `components/`): working on macOS and Windows. Local web UI on `localhost:3003`, peer server on `53317`. 13 Node tests pass on Windows (`npm test`).
 - **Windows app** (`desktop/`, Electron 45 = Node 24.23): working. `npm run desktop:dir` builds `release/win-unpacked/fileER.exe`; checked on Windows 11: engine starts, mDNS discovery finds and is found by another instance (TXT `os=windows`), a 19 MB folder arrived byte-identical. The NSIS installer (`npm run desktop:build`, firewall rule) has not been run yet.
-- **Android** (`android/`, Kotlin + Compose): builds, 6 protocol tests pass (`./gradlew test`). Checked on an Android 16 emulator against the Windows desktop: mutual TLS with the Keystore key works in both roles, a folder desktop→phone and a 9 MB file phone→desktop arrived byte-identical, both with the code check. Not yet checked: NSD discovery on a real Wi-Fi network (the emulator sits behind NAT, so devices were added by address), iOS↔Android, resume, the share sheet from another app.
+- **Android** (`android/`, Kotlin + Compose): builds, 7 protocol tests pass (`./gradlew test`). Checked on an Android 16 emulator against the Windows desktop: mutual TLS with the Keystore key works in both roles, a folder desktop→phone and a 9 MB file phone→desktop arrived byte-identical, both with the code check. Not yet checked: NSD discovery on a real Wi-Fi network (the emulator sits behind NAT, so devices were added by address), iOS↔Android, resume, the share sheet from another app.
 - **iOS / iPadOS** (`ios/`, SwiftUI, XcodeGen): working. Sent and received with the desktop in both directions, hashes matched. 5 XCTest protocol tests.
 - **Mac** (same SwiftUI app via Mac Catalyst): builds and starts. Screens after the first-run intro have not been checked by hand.
-- **Text messages and QR verification** (desktop/web, iOS, iPad, Mac): built. `/v1/info` lists `features: ["text","qr"]`; senders refuse to send text to a peer without `text`. Checked web↔iPad simulator both ways (typed code one way, QR decoded from a screenshot the other). Not checked: a real camera scan (the simulator has none) and BarcodeDetector in the browser.
-- **Not built:** browser guests; text and QR on Android.
+- **Text messages and QR verification** (desktop/web, Windows app, iOS, iPad, Mac, Android): built. `/v1/info` lists `features: ["text","qr"]`; senders refuse to send text to a peer without `text`. Checked web↔iPad simulator both ways (typed code one way, QR decoded from a screenshot the other). Not checked: a real camera scan (the simulator has none) and BarcodeDetector in the browser. Android↔desktop checked on the emulator: text both ways (typed code; and the phone's QR decoded with jsQR from a screenshot and accepted on the desktop), history, the camera-refused path. Not checked: a real camera scan on Android or in the Windows app.
+- **QR scanning on Windows:** Chromium on Windows has no `BarcodeDetector`, so the web UI (and the Electron app) falls back to `jsqr` on video frames; `desktop/main.cjs` grants the local page camera-only `media` and clipboard-write permissions and refuses everything else. Android scans with `zxing-android-embedded` (ZXing's camera screen, no Play services) after fileER asks for the camera itself, and draws the QR with ZXing core.
+- **Recovery on Android:** a receiving port that cannot be opened is retried after 2, 4 … 30 s, with a Retry button; discovery restarts when the Wi-Fi addresses change; **Re-scan** restarts discovery and re-checks devices added by address.
+- **Not built:** browser guests.
 
 ## Decisions to keep
 
@@ -66,4 +68,4 @@ Next steps:
 2. Resume after turning Wi-Fi off, a multi-GB file, the share sheet from Photos/Files.
 3. Android 15 caps `dataSync` foreground services at 6 hours a day; very long transfers may need another service type.
 4. Not handled yet: receiving while the app process is not running (no persistent listener), choosing another destination than Downloads, a release signing key.
-5. Android: add `features` to `/v1/info`, `kind: "text"` offers (send and receive), and QR (show with ZXing or similar, scan with CameraX/ML Kit). The proof and payload format are in `protocol/vectors.json` and README › Peer protocol v1.
+5. Android: the 5-minute code window (desktop-only so far) is not ported; Android asks for the code (or a QR scan) every time, like iOS.

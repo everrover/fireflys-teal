@@ -21,7 +21,19 @@ class ProtocolTest {
             val c = cases.getJSONObject(i)
             assertEquals(c.getString("commitment"), DeyliProtocol.commitment(c.getString("senderSecret")))
             assertEquals(c.getString("code"), DeyliProtocol.comparisonCode(c.getString("senderSecret"), c.getString("receiverSecret"), c.getString("senderFingerprint"), c.getString("receiverFingerprint")))
+            val proof = DeyliProtocol.qrProof(c.getString("senderSecret"), c.getString("receiverSecret"), c.getString("senderFingerprint"), c.getString("receiverFingerprint"))
+            assertEquals(c.getString("qrProof"), proof)
+            assertEquals("0123456789abcdef" to proof, DeyliProtocol.parseQrPayload(DeyliProtocol.qrPayload("0123456789abcdef", proof)))
         }
+    }
+
+    @Test fun qrPayloadsAreParsedStrictly() {
+        val proof = "a".repeat(64)
+        assertEquals("0123456789abcdef" to proof, DeyliProtocol.parseQrPayload("  fileer-verify:1:0123456789ABCDEF:${proof.uppercase()}\n"))
+        assertEquals(null, DeyliProtocol.parseQrPayload("hello"))
+        assertEquals(null, DeyliProtocol.parseQrPayload("fileer-verify:2:0123456789abcdef:$proof"))
+        assertEquals(null, DeyliProtocol.parseQrPayload("fileer-verify:1:0123456789abcdef:${proof.drop(1)}"))
+        assertEquals(null, DeyliProtocol.parseQrPayload("fileer-verify:1:short:$proof"))
     }
 
     @Test fun codeChangesWhenAFingerprintChanges() {

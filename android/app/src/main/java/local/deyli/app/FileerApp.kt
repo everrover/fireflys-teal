@@ -40,8 +40,9 @@ class FileerApp : Application() {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
         val notification = NotificationCompat.Builder(this, CHANNEL_OFFERS)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("${offer.peer.emoji} ${offer.peer.name} wants to send files")
-            .setContentText("${offer.fileCount} file${if (offer.fileCount == 1) "" else "s"}, ${formatBytes(offer.totalBytes)}. Open fileER and type the code shown on the other device.")
+            .setContentTitle("${offer.peer.emoji} ${offer.peer.name} wants to send ${if (offer.kind == "text") "a message" else "files"}")
+            .setContentText(if (offer.kind == "text") "Open fileER and type the code shown on the other device, or scan its QR code. The message is shown after you accept."
+                else "${offer.fileCount} file${if (offer.fileCount == 1) "" else "s"}, ${formatBytes(offer.totalBytes)}. Open fileER and type the code shown on the other device, or scan its QR code.")
             .setContentIntent(open).setAutoCancel(true).setPriority(NotificationCompat.PRIORITY_HIGH).setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .build()
         NotificationManagerCompat.from(this).notify(offer.id.hashCode(), notification)

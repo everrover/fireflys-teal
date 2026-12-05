@@ -59,6 +59,21 @@ object DeyliProtocol {
         return (value % 10000).toString().padStart(4, '0')
     }
 
+    /** QR check: the same inputs as the code at full 256-bit strength. Shown as a QR on the sender, scanned by the receiver. */
+    fun qrProof(senderSecret: String, receiverSecret: String, senderFingerprint: String, receiverFingerprint: String): String = hex(sha256(
+        "deyli-qr-v1".toByteArray(), unhex(senderSecret), unhex(receiverSecret),
+        unhex(normalizeFingerprint(senderFingerprint)), unhex(normalizeFingerprint(receiverFingerprint)),
+    ))
+    /** Text inside the QR code: scheme, version, share id, proof. */
+    fun qrPayload(shareId: String, proof: String) = "fileer-verify:1:$shareId:$proof"
+    private val QR = Regex("^fileer-verify:1:([a-fA-F0-9-]{16,64}):([a-fA-F0-9]{64})$")
+    /** Share id and proof, both lowercase; null if the text is not a fileER QR code. */
+    fun parseQrPayload(text: String?): Pair<String, String>? = QR.matchEntire((text ?: "").trim())?.let { it.groupValues[1].lowercase() to it.groupValues[2].lowercase() }
+    /** Announced in GET /v1/info so senders know what an older peer cannot take. */
+    val FEATURES = listOf("text", "qr")
+    /** Characters (UTF-16 code units, like JavaScript's length) in one text message. */
+    const val MAX_TEXT = 64 * 1024
+
     fun chunkCount(size: Long): Int = ((size + CHUNK_SIZE - 1) / CHUNK_SIZE).toInt()
     fun chunkRange(size: Long, index: Int): LongRange { val start = index * CHUNK_SIZE; return start until minOf(size, start + CHUNK_SIZE) }
     fun chunkLength(size: Long, index: Int): Long { val start = index * CHUNK_SIZE; return maxOf(0L, minOf(size, start + CHUNK_SIZE) - start) }

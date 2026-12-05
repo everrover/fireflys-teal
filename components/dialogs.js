@@ -20,8 +20,29 @@ export function QrCode({ text, label }) {
   return <div className="qr-code" role="img" aria-label={label} dangerouslySetInnerHTML={{ __html: svg }} />;
 }
 
-/** Scanning needs a camera and the browser's BarcodeDetector (Chrome, Edge and the desktop app on Mac; not Safari or Firefox yet). */
-export const canScanQr = () => typeof window !== 'undefined' && 'BarcodeDetector' in window && Boolean(navigator.mediaDevices?.getUserMedia);
+/** Scanning needs a camera. The browser's BarcodeDetector is used where it exists (Chrome/Edge on Mac, Android, ChromeOS);
+ * elsewhere (the Windows app, Chrome/Edge on Windows, Firefox, Safari) frames are decoded locally with jsQR. */
+export const canScanQr = () => typeof window !== 'undefined' && window.isSecureContext !== false && Boolean(navigator.mediaDevices?.getUserMedia);
+
+async function qrDetector() {
+  if ('BarcodeDetector' in window) {
+    const formats = await window.BarcodeDetector.getSupportedFormats?.().catch(() => []) || [];
+    if (!formats.length || formats.includes('qr_code')) {
+      const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+      return async video => (await detector.detect(video).catch(() => []))[0]?.rawValue || '';
+    }
+  }
+  const { default: jsQR } = await import('jsqr');
+  const canvas = document.createElement('canvas'), context = canvas.getContext('2d', { willReadFrequently: true });
+  return async video => {
+    const width = video.videoWidth, height = video.videoHeight;
+    if (!width || !height) return '';
+    const scale = Math.min(1, 720 / Math.max(width, height)); // smaller frames decode fast enough every 250 ms
+    canvas.width = Math.round(width * scale); canvas.height = Math.round(height * scale);
+    context.drawImage(video, 0, 0, canvas.width, canvas.height);
+    return jsQR(context.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height, { inversionAttempts: 'dontInvert' })?.data || '';
+  };
+}
 
 function QrScanner({ onResult, onCancel }) {
   const video = useRef(), [error, setError] = useState('');
@@ -29,17 +50,19 @@ function QrScanner({ onResult, onCancel }) {
     let stream, timer, stopped = false;
     (async () => {
       try {
-        const formats = await window.BarcodeDetector.getSupportedFormats?.() || [];
-        if (formats.length && !formats.includes('qr_code')) throw new Error('This browser cannot read QR codes. Type the code instead.');
-        const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+        const detect = await qrDetector();
         stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
         if (stopped) return;
         video.current.srcObject = stream; await video.current.play();
+        let busy = false;
         timer = setInterval(async () => {
-          const found = await detector.detect(video.current).catch(() => []);
-          if (found[0]?.rawValue && !stopped) { stopped = true; clearInterval(timer); onResult(found[0].rawValue); }
+          if (busy || stopped) return;
+          busy = true;
+          const found = await detect(video.current).catch(() => '');
+          busy = false;
+          if (found && !stopped) { stopped = true; clearInterval(timer); onResult(found); }
         }, 250);
-      } catch (failure) { setError(failure.name === 'NotAllowedError' ? 'Camera access was refused. Allow it in the browser, or type the code instead.' : failure.message); }
+      } catch (failure) { setError(failure.name === 'NotAllowedError' ? 'Camera access was refused. Allow it (on Windows: Settings › Privacy & security › Camera), or type the code instead.' : failure.name === 'NotFoundError' ? 'No camera found. Type the code instead.' : failure.message); }
     })();
     return () => { stopped = true; clearInterval(timer); stream?.getTracks().forEach(track => track.stop()); };
   }, []);

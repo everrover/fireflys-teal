@@ -49,7 +49,7 @@ export function Settings({ app }) {
       <Panel {...section('03')} title="Verification" small="CODE CHECK">
         <div className="field"><span className="field-label">Method</span>
           <label className="check-row"><input type="radio" name="verification" checked readOnly /> Comparison code (default) — the receiver types the 4 digits shown by the sender</label>
-          <label className="check-row"><input type="checkbox" checked readOnly /> QR code — always offered too: the sender shows a QR code next to the 4 digits, and the receiver can scan it instead of typing (fileER on iPhone and iPad, or this app in Chrome or Edge with a camera)</label></div>
+          <label className="check-row"><input type="checkbox" checked readOnly /> QR code — always offered too: the sender shows a QR code next to the 4 digits, and the receiver can scan it instead of typing (fileER on iPhone, iPad and Android, or this app on a computer with a camera)</label></div>
         <small>Every share is confirmed on both devices, resumes included; there is no auto-accept. After you type a correct code, further shares from that device (same key) need only your OK for 5 minutes; then the code is asked again. A wrong code stops the share, warns both people and blocks retries from that device for 10 minutes after 3 failures.</small>
       </Panel>
       <Panel {...section('04')} title="Receiving and staging" small={state.settings.staging ? "DESTINATION + STAGING" : "DESTINATION"}>
