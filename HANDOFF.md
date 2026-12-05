@@ -38,9 +38,9 @@ Done: `npm run dev:b` is a Node launcher (`scripts/dev-b.mjs`); `~\` expansion; 
 How the app is put together: `scripts/build-desktop.mjs` runs `next build` with `FILEER_STANDALONE=1` (turns on `output: 'standalone'` in `next.config.mjs`), copies `public/` and `.next/static`, and deletes everything else the tracer copied (it copies the whole repo because `src/store.js` resolves from `process.cwd()`). electron-builder's `extraResources` silently drops `node_modules`, so `desktop/after-pack.cjs` copies the server into `resources/server` instead. `desktop/main.cjs` forks `server.js` with `utilityProcess` (no `ELECTRON_RUN_AS_NODE` fuse needed), picks the first free UI port from 3003, and sets `DEYLI_DATA_DIR` to `%APPDATA%\fileER\data`.
 
 Open:
-1. Run the installer once (`npm run desktop:build`) and confirm the firewall rule appears and another device can connect.
+1. Run the installer once (`npm run desktop:build` builds it; see [RELEASING.md](RELEASING.md)) and confirm the firewall rule appears and another device can connect.
 2. Test with an iPhone and a Mac on the same Wi-Fi, not only two instances on one PC.
-3. Code-sign the installer (SmartScreen warns on unsigned apps).
+3. Code-sign the installer (SmartScreen warns on unsigned apps). Needs a certificate; electron-builder picks it up from `CSC_LINK`/`CSC_KEY_PASSWORD` (RELEASING.md).
 4. Start at login (optional): `app.setLoginItemSettings` in `desktop/main.cjs`, behind a setting.
 
 ## Android: built, checked on the emulator
@@ -67,5 +67,5 @@ Next steps:
 1. Two real devices on one Wi-Fi: NSD discovery both ways with the desktop and an iPhone.
 2. Resume after turning Wi-Fi off, a multi-GB file, the share sheet from Photos/Files.
 3. Android 15 caps `dataSync` foreground services at 6 hours a day; very long transfers may need another service type.
-4. Not handled yet: receiving while the app process is not running (no persistent listener), choosing another destination than Downloads, a release signing key.
+4. Not handled yet: receiving while the app process is not running (no persistent listener), choosing another destination than Downloads. Release signing is wired up (`android/keystore.properties` or `FILEER_*` variables, RELEASING.md), but the release key itself has not been created.
 5. Android: the 5-minute code window (desktop-only so far) is not ported; Android asks for the code (or a QR scan) every time, like iOS.

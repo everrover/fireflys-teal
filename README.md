@@ -28,10 +28,10 @@ The same React UI and Node engine in an Electron window (`desktop/`): the Next.j
 ```bash
 npm run desktop        # run from source (next dev inside Electron)
 npm run desktop:dir    # build release/win-unpacked/fileER.exe
-npm run desktop:build  # build the installer: release/fileER-Setup-<version>-<arch>.exe (x64 and arm64)
+npm run desktop:build  # build the installers: release/fileER-Setup-<version>-x64.exe, -arm64.exe and a combined one
 ```
 
-The installer is per-machine (asks for admin) so it can add a Windows Defender Firewall rule for fileER.exe on private and domain networks (peer port and mDNS); the uninstaller removes it. On a network Windows marks as Public, allow fileER when Windows asks, or switch the network to Private. Data lives in `%APPDATA%\fileER\data`, received files in `Downloads\fileER`. The installer is unsigned, so SmartScreen warns until it is code-signed. The same commands build a dmg on macOS and an AppImage on Linux (untested).
+The installer is per-machine (asks for admin) so it can add a Windows Defender Firewall rule for fileER.exe on private and domain networks (peer port and mDNS); the uninstaller removes it. On a network Windows marks as Public, allow fileER when Windows asks, or switch the network to Private. Data lives in `%APPDATA%\fileER\data`, received files in `Downloads\fileER`. The installer is unsigned, so SmartScreen warns until it is code-signed; signing and the release checklist are in [RELEASING.md](RELEASING.md). The same commands build a dmg on macOS and an AppImage on Linux (untested).
 
 ### Android
 
@@ -44,6 +44,8 @@ cd android
 ```
 
 Received files go to Downloads › fileER. Send from the Devices screen (files or a whole folder), or share files to fileER from any app.
+
+Release builds (signed APK and the Play Store bundle) are in [RELEASING.md](RELEASING.md).
 
 #### Testing on your own phone
 

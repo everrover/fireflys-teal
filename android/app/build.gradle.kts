@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -17,9 +19,25 @@ android {
         versionName = "0.1.0"
     }
 
+    // Release signing: android/keystore.properties (git-ignored) or FILEER_* environment variables; see README › Android › Production build.
+    // Without them, assembleRelease still builds, but unsigned (app-release-unsigned.apk, cannot be installed).
+    val signing = Properties().apply { rootProject.file("keystore.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) } }
+    fun secret(key: String, env: String): String? = signing.getProperty(key) ?: System.getenv(env)
+    val storeFilePath = secret("storeFile", "FILEER_KEYSTORE")
+    signingConfigs {
+        if (storeFilePath != null) create("release") {
+            storeFile = rootProject.file(storeFilePath)
+            storePassword = secret("storePassword", "FILEER_KEYSTORE_PASSWORD")
+            keyAlias = secret("keyAlias", "FILEER_KEY_ALIAS") ?: "fileer"
+            keyPassword = secret("keyPassword", "FILEER_KEY_PASSWORD") ?: storePassword
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }

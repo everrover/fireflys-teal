@@ -80,6 +80,7 @@ android/app/release/
 android/.cxx/
 android/.externalNativeBuild/
 local.properties
+android/keystore.properties
 captures/
 *.apk
 *.aab
