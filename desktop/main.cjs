@@ -64,6 +64,13 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
   });
   win.removeMenu();
+  // The local UI may use the camera, only to scan the sender's QR code. Every other permission is refused.
+  const local = url => typeof url === 'string' && (url === origin || url.startsWith(`${origin}/`));
+  win.webContents.session.setPermissionCheckHandler((contents, permission, requestingOrigin) => (permission === 'media' || permission === 'clipboard-sanitized-write') && local(requestingOrigin));
+  win.webContents.session.setPermissionRequestHandler((contents, permission, callback, details) => {
+    const cameraOnly = permission === 'media' && !(details.mediaTypes || []).includes('audio');
+    callback(local(details.requestingUrl) && (cameraOnly || permission === 'clipboard-sanitized-write'));
+  });
   // The window shows only the local UI; anything else opens in the default browser.
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) void shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (event, url) => { if (!url.startsWith(origin)) { event.preventDefault(); if (/^https?:/.test(url)) void shell.openExternal(url); } });
@@ -102,7 +109,10 @@ async function watchOffers() {
     for (const item of transfers) {
       if (item.direction !== 'in' || item.state !== 'awaiting-user' || seenOffers.has(item.id)) continue;
       seenOffers.add(item.id);
-      if (!win?.isFocused()) { notify(`${item.peer.emoji} ${item.peer.name} wants to send files`, `${item.fileCount} file${item.fileCount === 1 ? '' : 's'}. Open fileER and type the code shown on the other device.`); win?.flashFrame(true); }
+      if (win?.isFocused()) continue;
+      if (item.kind === 'text') notify(`${item.peer.emoji} ${item.peer.name} wants to send a message`, 'Open fileER and type the code shown on the other device, or scan its QR code. The message is shown after you accept.');
+      else notify(`${item.peer.emoji} ${item.peer.name} wants to send files`, `${item.fileCount} file${item.fileCount === 1 ? '' : 's'}. Open fileER and type the code shown on the other device, or scan its QR code.`);
+      win?.flashFrame(true);
     }
   } catch { /* engine busy or restarting */ }
   setTimeout(watchOffers, 1500);

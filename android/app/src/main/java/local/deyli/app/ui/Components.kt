@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -30,6 +32,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -157,4 +163,31 @@ fun formatDuration(seconds: Double): String = when {
     seconds < 60 -> "${kotlin.math.ceil(seconds).toInt()} s"
     seconds < 3600 -> "${(seconds / 60).toInt()} min ${(seconds % 60).toInt()} s"
     else -> "${(seconds / 3600).toInt()} h ${((seconds % 3600) / 60).toInt()} min"
+}
+
+// ---------- QR code and clipboard ----------
+
+/** The QR code for a share, drawn on the phone with ZXing. Always dark modules on white, so any camera reads it in dark mode too. */
+@Composable
+fun QrImage(text: String, size: Int = 200) {
+    val bitmap = androidx.compose.runtime.remember(text) {
+        runCatching {
+            val matrix = com.google.zxing.qrcode.QRCodeWriter().encode(text, com.google.zxing.BarcodeFormat.QR_CODE, 0, 0,
+                mapOf(com.google.zxing.EncodeHintType.ERROR_CORRECTION to com.google.zxing.qrcode.decoder.ErrorCorrectionLevel.M, com.google.zxing.EncodeHintType.MARGIN to 1))
+            val pixels = IntArray(matrix.width * matrix.height) { i -> if (matrix.get(i % matrix.width, i / matrix.width)) android.graphics.Color.BLACK else android.graphics.Color.WHITE }
+            android.graphics.Bitmap.createBitmap(pixels, matrix.width, matrix.height, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+        }.getOrNull()
+    }
+    Box(Modifier.size((size + 12).dp).clip(CardShape).background(Color.White).padding(6.dp).semantics { contentDescription = "QR code for the receiver to scan" }) {
+        if (bitmap != null) androidx.compose.foundation.Image(bitmap, null, Modifier.fillMaxSize(), filterQuality = FilterQuality.None)
+    }
+}
+
+/** Copies text; on Android 13+ the system shows its own confirmation, and the text is marked sensitive (it may be a password). */
+fun copyText(context: android.content.Context, text: String, notify: (String) -> Unit) {
+    val manager = context.getSystemService(android.content.ClipboardManager::class.java) ?: return notify("Copy did not work here; select the text instead.")
+    val clip = android.content.ClipData.newPlainText("fileER message", text)
+    clip.description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+    manager.setPrimaryClip(clip)
+    if (android.os.Build.VERSION.SDK_INT < 33) notify("Copied.")
 }

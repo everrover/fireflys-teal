@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -66,6 +67,7 @@ class AppActions(
     val engine: Engine,
     val notify: (String) -> Unit,
     val openSend: (DeviceView) -> Unit,
+    val openText: (DeviceView) -> Unit,
     val review: (String) -> Unit,
     val go: (String) -> Unit,
     val setDisplay: (dark: Boolean, accent: String) -> Unit,
@@ -82,6 +84,7 @@ fun FileerRoot(engine: Engine, shared: List<Uri>, clearShared: () -> Unit) {
     var accent by remember { mutableStateOf(engine.settings.accent) }
     var view by rememberSaveable { mutableStateOf("devices") }
     var sendTo by remember { mutableStateOf<DeviceView?>(null) }
+    var textTo by remember { mutableStateOf<DeviceView?>(null) }
     var toast by remember { mutableStateOf("") }
     val dismissed = remember { mutableStateListOf<String>() }
     val scope = rememberCoroutineScope()
@@ -93,6 +96,7 @@ fun FileerRoot(engine: Engine, shared: List<Uri>, clearShared: () -> Unit) {
         engine = engine,
         notify = { message -> scope.launch { toast = message } },
         openSend = { sendTo = it },
+        openText = { textTo = it },
         review = { id -> dismissed.remove(id) },
         go = { view = it },
         setDisplay = { d, a -> dark = d; accent = a; engine.settings.theme = if (d) "dark" else "light"; engine.settings.accent = a },
@@ -132,7 +136,7 @@ fun FileerRoot(engine: Engine, shared: List<Uri>, clearShared: () -> Unit) {
                                 snapshot.startupError.isNotEmpty() -> Empty("!", "fileER could not start", snapshot.startupError)
                                 !snapshot.ready -> Small("LOADING…")
                                 else -> {
-                                    if (snapshot.peer == "error") { Warning("${snapshot.peerError} Other devices cannot send to this one until it is fixed."); Spacer(Modifier.heightIn(min = 12.dp)) }
+                                    if (snapshot.peer == "error") { RetryWarning(snapshot.peerError, snapshot.retryAt) { engine.retryNetworking() }; Spacer(Modifier.heightIn(min = 12.dp)) }
                                     if (shared.isNotEmpty() && view == "devices") { SharedBanner(shared.size, clearShared); Spacer(Modifier.heightIn(min = 12.dp)) }
                                     when (view) {
                                         "devices" -> DevicesScreen(snapshot, actions)
@@ -157,8 +161,9 @@ fun FileerRoot(engine: Engine, shared: List<Uri>, clearShared: () -> Unit) {
                 onShared = { sendTo = null; sendFiles(device, shared, emptyList(), clearShared) },
                 onDismiss = { sendTo = null })
         }
+        textTo?.let { device -> TextDialog(device, actions) { textTo = null } }
         val incoming = snapshot.transfers.firstOrNull { it.direction == "in" && it.state == "awaiting-user" && it.id !in dismissed }
-        if (incoming != null && sendTo == null) IncomingDialog(incoming, engine, actions) { dismissed.add(incoming.id) }
+        if (incoming != null && sendTo == null && textTo == null) IncomingDialog(incoming, engine, actions) { dismissed.add(incoming.id) }
     }
 }
 
@@ -240,3 +245,17 @@ private fun SharedBanner(count: Int, clear: () -> Unit) {
 suspend fun AppActions.attempt(task: () -> Unit): Boolean = try {
     withContext(Dispatchers.IO) { task() }; true
 } catch (error: Exception) { notify(error.message ?: error.toString()); false }
+
+/** Receiving stopped: the error, when the next automatic try is, and a Retry button. */
+@Composable
+private fun RetryWarning(error: String, retryAt: Long, retry: () -> Unit) {
+    val p = LocalPalette.current
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(retryAt) { while (retryAt > System.currentTimeMillis()) { delay(1000); now = System.currentTimeMillis() } ; now = System.currentTimeMillis() }
+    val seconds = ((retryAt - now + 999) / 1000).toInt()
+    Row(Modifier.fillMaxWidth().clip(CardShape).background(p.dangerBg).border(1.dp, p.dangerLine, CardShape).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("$error Other devices cannot send to this one until it is fixed.${if (seconds > 0) " Trying again in $seconds s." else ""}", color = p.danger, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(10.dp))
+        SecondaryButton("Retry ↻", onClick = retry)
+    }
+}

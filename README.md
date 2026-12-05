@@ -87,7 +87,7 @@ HTTPS with mutual TLS 1.3; each device has a self-signed P-256 certificate, iden
 
 | Request | Purpose |
 | --- | --- |
-| `GET /v1/info` | Device name, id, platform (`ios`, `ipados`, `android`, `macos`, `windows`, `linux`), and `features` (`["text","qr"]` on desktop and iOS; a missing list means files only) |
+| `GET /v1/info` | Device name, id, platform (`ios`, `ipados`, `android`, `macos`, `windows`, `linux`), and `features` (`["text","qr"]` on desktop, iOS and Android; a missing list means files only) |
 | `POST /v1/offers` | File names and sizes, plus the commitment `SHA256("deyli-commit-v1" ‖ rA)`. A text message is an offer with `kind: "text"`, `text` (up to 65,536 UTF-16 code units) and no files; the receiver shows it only after the check, and the offer goes straight to `completed` on accept |
 | `POST /v1/offers/:id/reveal` | Sender reveals rA after getting rB; both show the code. The desktop answers `codeNeeded: false` when the 5-minute window below applies (optional field; other senders may ignore it) |
 | `GET /v1/offers/:id` | State; after accept, a bearer token and the chunks already held (resume) |
@@ -103,8 +103,8 @@ QR: instead of typing the code, the receiver can scan the sender's QR code, `fil
 - Push only; no browsing or pulling from the other device
 - Source files are not locked; a file changed during sending fails its chunk hash on the receiver
 - No bundling of many tiny files; no FAT32 4 GB split
-- Browser guests are not built; the Android app has only been tested on the emulator, and does not send or receive text messages or scan QR codes yet
-- Scanning a QR code needs a camera: iPhone/iPad, the Mac app, and Chrome or Edge on the desktop web app (BarcodeDetector). Firefox and Safari on the web can only show the QR, not scan it
+- Browser guests are not built; the Android app has only been tested on the emulator
+- Scanning a QR code needs a camera: iPhone/iPad, Android, the Mac app, the Windows app, and the desktop web app in any current browser on `localhost` (BarcodeDetector where the browser has it, otherwise the bundled jsQR decoder)
 - iOS stops receiving when the app is in the background
 - Tested with two desktop instances and the iOS simulator on one Mac, plus a 20 MB drop-and-resume test; not yet on separate machines or with multi-GB files
 
@@ -288,7 +288,7 @@ Proposed for fileER:
 - [ ] Browser guest
 - [x] iOS
 - [x] Windows app and installer (Electron)
-- [x] Text messages and QR verification (desktop, web, iOS, Mac)
+- [x] Text messages and QR verification (desktop, web, Windows app, iOS, Mac, Android)
 - [ ] Polish: folders, queue, history, signed installers
 
 Early spikes: iOS background limits; TLS library exposes the peer's self-signed certificate on both sides.

@@ -64,7 +64,13 @@ data class Peer(val id: String = "", val name: String = "", val emoji: String = 
 class Transfer(val id: String, val direction: String, var peer: Peer, val files: List<FileEntry>, var state: String) {
     var code = ""
     var error = ""
-    val totalBytes = files.sumOf { it.size }
+    var totalBytes = files.sumOf { it.size }
+    /** "files" or "text". A text share carries the message in the offer and writes nothing to disk. */
+    var kind = "files"
+    var text = ""
+    /** Sender: the QR payload shown next to the code. Receiver: the proof a scanned QR must contain. */
+    var qr = ""
+    var qrProof = ""
     var doneBytes = 0L
     val createdAt = now()
     var updatedAt = now()
@@ -89,12 +95,16 @@ data class TransferView(
     val id: String, val direction: String, val peer: Peer, val state: String, val code: String, val error: String,
     val totalBytes: Long, val doneBytes: Long, val speed: Long, val resume: Boolean, val stalled: Boolean, val paired: Boolean,
     val files: List<FileView>, val fileCount: Int, val createdAt: Long,
+    /** "files" or "text"; for text, the message (sender always, receiver only once accepted) and its length. */
+    val kind: String = "files", val text: String? = null, val textLength: Int = 0,
+    /** Sender, while waiting for the receiver: the QR payload to show next to the code. */
+    val qr: String = "",
 ) { val live get() = state in LIVE }
 data class PairedDevice(val id: String, val name: String, val emoji: String, val fingerprint: String, val pairedAt: Long)
-data class HistoryEntry(val id: String, val direction: String, val peerName: String, val peerEmoji: String, val state: String, val error: String, val files: Int, val bytes: Long, val at: Long, val names: List<String>)
+data class HistoryEntry(val id: String, val direction: String, val peerName: String, val peerEmoji: String, val state: String, val error: String, val files: Int, val bytes: Long, val at: Long, val names: List<String>, val kind: String = "files", val text: String? = null)
 data class Snapshot(
     val ready: Boolean = false, val startupError: String = "", val id: String = "", val name: String = "", val emoji: String = "", val fingerprint: String = "",
-    val addresses: List<String> = emptyList(), val port: Int = DeyliProtocol.DEFAULT_PORT, val peer: String = "starting", val peerError: String = "",
+    val addresses: List<String> = emptyList(), val port: Int = DeyliProtocol.DEFAULT_PORT, val peer: String = "starting", val peerError: String = "", val retryAt: Long = 0, val scanning: Boolean = false,
     val discovery: Boolean = true, val manual: List<String> = emptyList(), val devices: List<DeviceView> = emptyList(), val transfers: List<TransferView> = emptyList(),
     val history: List<HistoryEntry> = emptyList(), val paired: List<PairedDevice> = emptyList(), val freeBytes: Long? = null, val version: Long = 0,
 )
@@ -123,6 +133,12 @@ class Engine(private val context: Context) {
     private var peerError = ""
     private var version = 0L
     private var serviceOn = false
+    // Recovery: a receiving port that cannot be opened is tried again after 2, 4, 8 … 30 s.
+    private var relistenAttempts = 0
+    private var relistenJob: kotlinx.coroutines.Job? = null
+    private var retryAt = 0L
+    private var lastAddresses: String? = null
+    @Volatile private var scanning = false
 
     private val _state = MutableStateFlow(Snapshot())
     val state: StateFlow<Snapshot> = _state
@@ -153,13 +169,54 @@ class Engine(private val context: Context) {
     }
 
     // ---------- Server ----------
-    private fun listen() {
+    @Synchronized private fun listen() {
         server?.stop()
         val port = settings.port
         val next = PeerServer(tls, ::handle)
-        try { next.start(port); server = next; peerState = "listening"; peerError = "" }
-        catch (error: IOException) { peerState = "error"; peerError = if (error.message?.contains("EADDRINUSE") == true) "Port $port is in use. Choose another in Settings › Network." else error.message ?: "Cannot listen on port $port." }
+        try { next.start(port); server = next; peerState = "listening"; peerError = ""; relistenAttempts = 0; retryAt = 0 }
+        catch (error: IOException) {
+            server = null
+            peerState = "error"; peerError = if (error.message?.contains("EADDRINUSE") == true) "Port $port is in use. Choose another in Settings › Network." else error.message ?: "Cannot listen on port $port."
+            scheduleRelisten()
+        }
         touch()
+    }
+
+    /** If the port cannot be opened (another app holds it, or the network went away), try again after 2, 4, 8 … 30 s, so it recovers without a restart. */
+    private fun scheduleRelisten() {
+        if (relistenJob?.isActive == true) return
+        relistenAttempts++
+        val delayMs = minOf(30_000L, 1000L shl minOf(relistenAttempts, 5))
+        retryAt = now() + delayMs
+        relistenJob = scope.launch {
+            delay(delayMs)
+            if (peerState == "listening") return@launch
+            listen(); if (peerState == "listening") startDiscovery()
+        }
+    }
+
+    /** Retry button: restart whatever is not working now. */
+    fun retryNetworking() {
+        relistenJob?.cancel(); relistenJob = null; relistenAttempts = 0
+        scope.launch {
+            if (peerState != "listening") listen()
+            if (peerState == "listening") startDiscovery()
+            refreshManual()
+        }
+    }
+
+    /** Re-scan (Devices screen): search the network again from scratch, re-check devices added by address, and restart receiving if it stopped. */
+    fun rescan() {
+        if (scanning || !this::identity.isInitialized) return
+        scanning = true; touch()
+        scope.launch {
+            try {
+                if (peerState != "listening") { relistenJob?.cancel(); relistenJob = null; relistenAttempts = 0; listen() }
+                if (peerState == "listening") startDiscovery()
+                refreshManual()
+                delay(2000) // give discovery a moment to answer before the button settles
+            } finally { scanning = false; touch() }
+        }
     }
 
     private fun handle(req: PeerRequest): PeerResponse {
@@ -189,7 +246,7 @@ class Engine(private val context: Context) {
     }
     private fun ok(body: JSONObject) = PeerResponse(200, body)
 
-    private fun info() = JSONObject().put("protocol", DeyliProtocol.VERSION).put("id", identity.id).put("name", identity.name).put("emoji", identity.emoji).put("fingerprint", identity.fingerprint).put("platform", DeyliProtocol.PLATFORM)
+    private fun info() = JSONObject().put("protocol", DeyliProtocol.VERSION).put("id", identity.id).put("name", identity.name).put("emoji", identity.emoji).put("fingerprint", identity.fingerprint).put("platform", DeyliProtocol.PLATFORM).put("features", JSONArray(DeyliProtocol.FEATURES))
 
     private fun rateLimited(fingerprint: String, address: String): Boolean = synchronized(lock) {
         ((failures[fingerprint] ?: emptyList<Long>()) + (failures[address] ?: emptyList())).count { now() - it < FAIL_WINDOW } >= FAIL_LIMIT
@@ -208,9 +265,12 @@ class Engine(private val context: Context) {
         if (!Regex("^[a-fA-F0-9-]{16,64}$").matches(shareId)) throw HttpError(400, "Invalid share id.")
         val commit = body.optString("commit")
         if (!Regex("^[a-f0-9]{64}$").matches(commit)) throw HttpError(400, "Invalid commitment.")
-        val list = body.optJSONArray("files")
-        if (list == null || list.length() == 0 || list.length() > MAX_FILES) throw HttpError(400, "An offer needs between 1 and 50,000 files.")
-        val files = (0 until list.length()).map { index ->
+        val isText = body.optString("kind") == "text"
+        val text = if (isText) body.optString("text") else ""
+        if (isText && (text.isEmpty() || text.length > DeyliProtocol.MAX_TEXT)) throw HttpError(400, "A text message needs 1 to 65,536 characters.")
+        val list = if (isText) JSONArray() else body.optJSONArray("files")
+        if (!isText && (list == null || list.length() == 0 || list.length() > MAX_FILES)) throw HttpError(400, "An offer needs between 1 and 50,000 files.")
+        val files = (0 until list!!.length()).map { index ->
             val f = list.getJSONObject(index)
             val size = f.optLong("size", -1)
             if (size < 0) throw HttpError(400, "Invalid file size.")
@@ -222,7 +282,8 @@ class Engine(private val context: Context) {
         if (existing != null && existing.peer.fingerprint != req.fingerprint) throw HttpError(409, "Share id in use.")
         if (existing != null) closeIncoming(existing, null)
         val offer = Transfer(shareId, "in", sender, files, "verifying").apply { this.commit = commit; receiverSecret = DeyliProtocol.newSecret() }
-        offer.resume = loadResume(offer)
+        if (isText) { offer.kind = "text"; offer.text = text; offer.totalBytes = text.toByteArray().size.toLong() }
+        offer.resume = if (isText) false else loadResume(offer)
         synchronized(lock) { incoming[shareId] = offer }
         touch()
         return JSONObject().put("shareId", shareId).put("nonce", offer.receiverSecret).put("receiver", JSONObject().put("id", identity.id).put("name", identity.name).put("emoji", identity.emoji))
@@ -238,6 +299,7 @@ class Engine(private val context: Context) {
             throw HttpError(400, offer.error, "commit-mismatch")
         }
         offer.code = DeyliProtocol.comparisonCode(secret, offer.receiverSecret, offer.peer.fingerprint, identity.fingerprint)
+        offer.qrProof = DeyliProtocol.qrProof(secret, offer.receiverSecret, offer.peer.fingerprint, identity.fingerprint)
         setState(offer, "awaiting-user")
         view(offer)?.let { onIncoming(it) }
     }
@@ -289,15 +351,28 @@ class Engine(private val context: Context) {
 
     fun freeSpace(): Long? = runCatching { StatFs(Environment.getExternalStorageDirectory().path).availableBytes }.getOrNull()
 
-    /** Receiver's user accepts: the typed code must match, there must be free space, then a token for this share only is issued. */
-    fun accept(id: String, typedCode: String) {
+    /**
+     * Receiver's user accepts: the typed code must match, there must be free space, then a token for this share only is issued.
+     * `scanned` is the text of the QR code on the sender's screen; it replaces typing the code and is checked at full strength.
+     */
+    fun accept(id: String, typedCode: String, scanned: String? = null) {
         val offer = synchronized(lock) { incoming[id] }
         if (offer == null || offer.state != "awaiting-user") throw IllegalStateException("This share is no longer waiting for you.")
-        if (typedCode.trim() != offer.code) {
+        val qr = scanned?.let { DeyliProtocol.parseQrPayload(it) ?: throw IllegalStateException("That is not a fileER QR code.") }
+        if (qr != null && qr.first != offer.id.lowercase()) throw IllegalStateException("That QR code belongs to another share. Scan the one shown for this share.")
+        val verified = if (qr != null) offer.qrProof.isNotEmpty() && MessageDigest.isEqual(qr.second.toByteArray(), offer.qrProof.toByteArray()) else typedCode.trim() == offer.code
+        if (!verified) {
             recordFailure(offer.peer.fingerprint, offer.peer.address)
-            setState(offer, "failed", "The code did not match. The share was stopped; someone may be interfering. Ask the sender to try again.")
+            setState(offer, "failed", if (qr != null) "The QR code did not match. The share was stopped; someone may be interfering. Ask the sender to try again." else "The code did not match. The share was stopped; someone may be interfering. Ask the sender to try again.")
             addHistory(offer)
             throw IllegalStateException(offer.error)
+        }
+        if (offer.kind == "text") {
+            // Nothing to stage or write: the message is shown here and kept in history on this device.
+            pin(offer.peer)
+            offer.token = DeyliProtocol.newToken(); offer.doneBytes = offer.totalBytes
+            setState(offer, "completed"); addHistory(offer)
+            return
         }
         val remaining = offer.totalBytes - offer.doneBytes
         val free = freeSpace()
@@ -497,11 +572,28 @@ class Engine(private val context: Context) {
         }
     }
 
+    /** A text message: same offer, code check and pinning as files; the text travels in the offer and nothing is written to disk. */
+    fun sendText(deviceKey: String, text: String) {
+        val device = deviceByKey(deviceKey)
+        if (device == null || device.address.isEmpty()) throw IllegalStateException("That device is not reachable right now.")
+        if (text.isBlank()) throw IllegalStateException("Type a message first.")
+        if (text.length > DeyliProtocol.MAX_TEXT) throw IllegalStateException("A message can be up to 65,536 characters. Send longer text as a file.")
+        startText(Peer(device.id, device.name, device.emoji, "", device.address), text)
+    }
+    private fun startText(peer: Peer, text: String) {
+        val transfer = Transfer(UUID.randomUUID().toString(), "out", peer, emptyList(), "connecting")
+        transfer.kind = "text"; transfer.text = text; transfer.totalBytes = text.toByteArray().size.toLong()
+        synchronized(lock) { outgoing[transfer.id] = transfer }
+        touch()
+        scope.launch { runOutgoing(transfer) }
+    }
+
     fun resume(id: String) {
         val transfer = synchronized(lock) { outgoing[id] } ?: return
         if (transfer.state != "interrupted" && transfer.state != "failed") return
         val device = devices().firstOrNull { it.id.isNotEmpty() && it.id == transfer.peer.id }
         if (device != null && device.address.isNotEmpty()) transfer.peer = transfer.peer.copy(address = device.address)
+        if (transfer.kind == "text") { synchronized(lock) { outgoing.remove(id) }; startText(transfer.peer, transfer.text); return } // a message is simply offered again, as a new share
         scope.launch { runOutgoing(transfer) }
     }
 
@@ -519,20 +611,24 @@ class Engine(private val context: Context) {
         synchronized(lock) { if (transfer.running) return; transfer.running = true }
         transfer.cancelled = false
         try {
-            transfer.code = ""; setState(transfer, "connecting")
+            transfer.code = ""; transfer.qr = ""; setState(transfer, "connecting")
             val (info, fingerprint) = client.request(transfer.peer.address, "GET", "/v1/info").let { it.data to it.fingerprint }
             if (info.optInt("protocol") != DeyliProtocol.VERSION) throw IllegalStateException("The other device speaks protocol ${info.opt("protocol")}; this one speaks ${DeyliProtocol.VERSION}. Update both apps.")
             if (info.optString("fingerprint") != fingerprint) throw IllegalStateException("The device’s announced key does not match its certificate. Stopped.")
             if (info.optString("id") == identity.id) throw IllegalStateException("That address is this device.")
             synchronized(lock) { paired[info.optString("id")] }?.let { if (it.fingerprint != fingerprint) throw IllegalStateException("${info.optString("name")} is paired with a different key. Blocked. If the other device was reinstalled, remove it in Settings › Paired devices.") }
             if (transfer.peer.fingerprint.isNotEmpty() && transfer.peer.id == info.optString("id") && transfer.peer.fingerprint != fingerprint) throw IllegalStateException("This device’s key changed since the transfer started. Stopped.")
+            if (transfer.kind == "text" && info.optJSONArray("features")?.let { a -> (0 until a.length()).any { a.optString(it) == "text" } } != true) throw IllegalStateException("${info.optString("name").ifEmpty { "That device" }} has an older fileER that cannot receive messages yet. Update it, or send the text as a file.")
             transfer.peer = transfer.peer.copy(id = info.optString("id"), name = info.optString("name"), emoji = info.optString("emoji"), fingerprint = fingerprint)
             val secret = DeyliProtocol.newSecret()
             val fileList = JSONArray().apply { transfer.files.forEach { put(JSONObject().put("id", it.id).put("path", it.path).put("size", it.size).put("modified", it.modified)) } }
             val offer = client.request(transfer.peer.address, "POST", "/v1/offers", json = JSONObject().put("protocol", DeyliProtocol.VERSION).put("shareId", transfer.id)
-                .put("sender", JSONObject().put("id", identity.id).put("name", identity.name).put("emoji", identity.emoji)).put("files", fileList).put("commit", DeyliProtocol.commitment(secret)), expectFingerprint = fingerprint)
+                .put("sender", JSONObject().put("id", identity.id).put("name", identity.name).put("emoji", identity.emoji)).put("files", fileList).put("commit", DeyliProtocol.commitment(secret))
+                .apply { if (transfer.kind == "text") put("kind", "text").put("text", transfer.text) }, expectFingerprint = fingerprint)
             client.request(transfer.peer.address, "POST", "/v1/offers/${transfer.id}/reveal", json = JSONObject().put("secret", secret), expectFingerprint = fingerprint)
-            transfer.code = DeyliProtocol.comparisonCode(secret, offer.data.optString("nonce"), identity.fingerprint, fingerprint)
+            val nonce = offer.data.optString("nonce")
+            transfer.code = DeyliProtocol.comparisonCode(secret, nonce, identity.fingerprint, fingerprint)
+            transfer.qr = DeyliProtocol.qrPayload(transfer.id, DeyliProtocol.qrProof(secret, nonce, identity.fingerprint, fingerprint))
             setState(transfer, "awaiting-receiver")
             val started = now()
             var status = JSONObject()
@@ -543,6 +639,7 @@ class Engine(private val context: Context) {
                 status = client.request(transfer.peer.address, "GET", "/v1/offers/${transfer.id}", expectFingerprint = fingerprint).data
                 when (status.optString("state")) {
                     "accepted" -> break
+                    "completed" -> if (transfer.kind == "text") { pin(transfer.peer); transfer.doneBytes = transfer.totalBytes; setState(transfer, "completed"); addHistory(transfer); return }
                     "rejected" -> { setState(transfer, "rejected", "The receiver declined."); addHistory(transfer); return }
                     "failed", "cancelled" -> { setState(transfer, status.optString("state"), status.optString("error").ifBlank { "The receiver stopped the share." }); addHistory(transfer); return }
                 }
@@ -680,14 +777,16 @@ class Engine(private val context: Context) {
     }
     private fun loadHistory() {
         val list = Store.readArray(context, "history.json") ?: return
-        for (i in 0 until list.length()) list.optJSONObject(i)?.let { o -> history.add(HistoryEntry(o.optString("id"), o.optString("direction"), o.optString("peerName"), o.optString("peerEmoji"), o.optString("state"), o.optString("error"), o.optInt("files"), o.optLong("bytes"), o.optLong("at"), o.optJSONArray("names")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList())) }
+        for (i in 0 until list.length()) list.optJSONObject(i)?.let { o -> history.add(HistoryEntry(o.optString("id"), o.optString("direction"), o.optString("peerName"), o.optString("peerEmoji"), o.optString("state"), o.optString("error"), o.optInt("files"), o.optLong("bytes"), o.optLong("at"), o.optJSONArray("names")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList(), o.optString("kind").ifEmpty { "files" }, if (o.has("text")) o.optString("text") else null)) }
     }
     private fun addHistory(t: Transfer) {
-        val entry = HistoryEntry("${t.id}-${now()}", t.direction, t.peer.name.ifEmpty { t.peer.address }, t.peer.emoji, t.state, t.error, t.files.size, t.totalBytes, now(), t.files.take(5).map { it.path })
+        // Messages are kept in history on this device (the sender's always, a received one only once accepted), until the history is cleared.
+        val keepText = t.kind == "text" && (t.direction == "out" || t.state == "completed")
+        val entry = HistoryEntry("${t.id}-${now()}", t.direction, t.peer.name.ifEmpty { t.peer.address }, t.peer.emoji, t.state, t.error, t.files.size, t.totalBytes, now(), t.files.take(5).map { it.path }, t.kind, if (keepText) t.text else null)
         val array = JSONArray()
         synchronized(lock) {
             history.add(0, entry); while (history.size > 500) history.removeAt(history.size - 1)
-            for (h in history) array.put(JSONObject().put("id", h.id).put("direction", h.direction).put("peerName", h.peerName).put("peerEmoji", h.peerEmoji).put("state", h.state).put("error", h.error).put("files", h.files).put("bytes", h.bytes).put("at", h.at).put("names", JSONArray(h.names)))
+            for (h in history) array.put(JSONObject().put("id", h.id).put("direction", h.direction).put("peerName", h.peerName).put("peerEmoji", h.peerEmoji).put("state", h.state).put("error", h.error).put("files", h.files).put("bytes", h.bytes).put("at", h.at).put("names", JSONArray(h.names)).put("kind", h.kind).apply { h.text?.let { put("text", it) } })
         }
         Store.writeArray(context, "history.json", array); touch()
     }
@@ -775,6 +874,11 @@ class Engine(private val context: Context) {
             outgoing.values.removeAll { it.state in setOf("completed", "cancelled", "rejected") && now() - it.updatedAt > 30 * 60 * 1000 }
         }
         if (settings.manual.isNotEmpty()) refreshManual()
+        // After a Wi-Fi change the NSD registration can point at an address that is gone: announce and browse again.
+        val addresses = localAddresses().joinToString(",")
+        if (lastAddresses != null && addresses != lastAddresses && peerState == "listening") startDiscovery()
+        lastAddresses = addresses
+        if (peerState != "listening" && relistenJob?.isActive != true) scheduleRelisten()
         touch()
     }
 
@@ -786,7 +890,9 @@ class Engine(private val context: Context) {
         val speed = if (s.size < 2 || now() - s.last().first > 3000) 0L else { val (t0, b0) = s.first(); val (t1, b1) = s.last(); if (t1 > t0) (b1 - b0) * 1000 / (t1 - t0) else 0L }
         TransferView(t.id, t.direction, t.peer, t.state, if (t.direction == "out") t.code else "", t.error, t.totalBytes, t.doneBytes, speed, t.resume,
             t.direction == "in" && t.state == "accepted" && now() - t.lastChunkAt > 60_000, t.peer.id.isNotEmpty() && paired.containsKey(t.peer.id),
-            t.files.take(200).map { FileView(it.finalName.ifEmpty { it.path }, it.size, it.state, it.error) }, t.files.size, t.createdAt)
+            t.files.take(200).map { FileView(it.finalName.ifEmpty { it.path }, it.size, it.state, it.error) }, t.files.size, t.createdAt,
+            kind = t.kind, text = if (t.kind == "text" && (t.direction == "out" || t.state == "completed")) t.text else null, textLength = t.text.length,
+            qr = if (t.direction == "out" && t.state == "awaiting-receiver") t.qr else "")
     }
 
     fun touch() {
@@ -795,7 +901,7 @@ class Engine(private val context: Context) {
             version++
             Snapshot(
                 ready = true, id = identity.id, name = identity.name, emoji = identity.emoji, fingerprint = identity.fingerprint, addresses = localAddresses(),
-                port = settings.port, peer = peerState, peerError = peerError, discovery = settings.discovery, manual = settings.manual, devices = devices(),
+                port = settings.port, peer = peerState, peerError = peerError, retryAt = retryAt, scanning = scanning, discovery = settings.discovery, manual = settings.manual, devices = devices(),
                 transfers = (incoming.values + outgoing.values).sortedByDescending { it.createdAt }.mapNotNull { view(it) },
                 history = history.toList(), paired = paired.values.toList(), freeBytes = null, version = version,
             )

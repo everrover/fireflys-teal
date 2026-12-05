@@ -34,6 +34,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.TextStyle
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import local.deyli.app.DeyliProtocol
 import kotlinx.coroutines.launch
 import local.deyli.app.DeviceView
 import local.deyli.app.Engine
@@ -51,7 +61,7 @@ fun DevicesScreen(snapshot: Snapshot, app: AppActions) {
     val scope = rememberCoroutineScope()
     var address by remember { mutableStateOf("") }
     Heading("Devices", "fileER apps on this network appear here. ${if (online > 0) "$online online." else "Nothing found yet."} Both people confirm every share with a 4-digit code.") {
-        SecondaryButton("Refresh ↻") { app.engine.refreshManual() }
+        SecondaryButton(if (snapshot.scanning) "Scanning…" else "Re-scan ↻", enabled = !snapshot.scanning) { app.engine.rescan() }
     }
     if (snapshot.devices.isEmpty()) Empty("◎", "Looking for devices…", "Open fileER on another computer or phone on the same Wi-Fi or hotspot. If it does not appear, the network may block discovery: add it by address below.")
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { for (device in snapshot.devices) DeviceCard(device, app, scope) }
@@ -94,6 +104,7 @@ private fun DeviceCard(device: DeviceView, app: AppActions, scope: kotlinx.corou
         if (!device.online && device.error.isNotEmpty()) Small(device.error)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PrimaryButton("Send files ↗", enabled = device.online && !blocked) { app.openSend(device) }
+            SecondaryButton("Text ✎", enabled = device.online && !blocked) { app.openText(device) }
             if (device.source == "manual") QuietButton("Remove") { scope.launch { app.attempt { app.engine.removeManual(device.address) } } }
         }
     }
@@ -107,6 +118,40 @@ fun SendDialog(device: DeviceView, sharedCount: Int, onFiles: () -> Unit, onFold
         SecondaryButton("Choose files…", Modifier.fillMaxWidth(), onClick = onFiles)
         SecondaryButton("Choose a folder…", Modifier.fillMaxWidth(), onClick = onFolder)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { QuietButton("Cancel", onDismiss) }
+    }
+}
+
+/** Send a text message: same code check as files; the receiver sees the text only after accepting. */
+@Composable
+fun TextDialog(device: DeviceView, app: AppActions, onDismiss: () -> Unit) {
+    val p = LocalPalette.current
+    val scope = rememberCoroutineScope()
+    var text by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.runtime.LaunchedEffect(Unit) { kotlinx.coroutines.delay(150); runCatching { focus.requestFocus() } }
+    Modal("Message to ${device.emoji} ${device.name.ifEmpty { device.address }}", onDismiss) {
+        OutlinedTextField(
+            text, { text = it.take(DeyliProtocol.MAX_TEXT); error = "" }, Modifier.fillMaxWidth().heightIn(min = 160.dp).focusRequester(focus), minLines = 6, maxLines = 14,
+            label = { Text("Text, a link, a password…") }, shape = ButtonShape, textStyle = TextStyle(color = p.ink, fontSize = 16.sp),
+            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = p.emphasis, unfocusedBorderColor = p.line, focusedContainerColor = p.input, unfocusedContainerColor = p.input, focusedLabelColor = p.emphasis, unfocusedLabelColor = p.muted, cursorColor = p.emphasis),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Small("Goes straight to ${device.name.ifEmpty { "the other device" }}, encrypted, after the same 4-digit code check as files. Nothing is saved as a file.", modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
+            Text("${"%,d".format(text.length)} / 65,536", color = p.muted, fontFamily = Mono, fontSize = 11.sp)
+        }
+        if (error.isNotEmpty()) Text(error, color = p.danger, fontSize = 14.sp)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+            QuietButton("Cancel", onDismiss)
+            PrimaryButton("Send ↗", enabled = text.isNotBlank()) {
+                val message = text
+                scope.launch {
+                    try { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.engine.sendText(device.key, message) }; onDismiss(); app.notify("Message offered. Read the code to the receiver."); app.go("transfers") }
+                    catch (failure: Exception) { error = failure.message ?: "Could not send." }
+                }
+            }
+        }
     }
 }
 
@@ -134,6 +179,21 @@ fun IncomingDialog(offer: TransferView, engine: Engine, app: AppActions, onDismi
     var code by remember(offer.id) { mutableStateOf("") }
     var error by remember(offer.id) { mutableStateOf("") }
     val free = remember(offer.id) { engine.freeSpace() }
+    val isText = offer.kind == "text"
+    val accept: (String?) -> Unit = { scanned ->
+        scope.launch {
+            try { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engine.accept(offer.id, code, scanned) }; app.notify(if (isText) "Message received." else "Accepted. Receiving…"); app.go("transfers") }
+            catch (failure: Exception) { error = failure.message ?: "Could not accept." }
+        }
+    }
+    // ZXing's camera screen. A cancelled scan returns null and changes nothing.
+    val scan = rememberLauncherForActivityResult(ScanContract()) { result -> result.contents?.let { accept(it) } }
+    val scanOptions = { ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Point the camera at the QR code on ${offer.peer.name}").setBeepEnabled(false).setOrientationLocked(false) }
+    // Ask for the camera here, so a refusal gets a clear message instead of ZXing's "camera problem" dialog.
+    val askCamera = rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) scan.launch(scanOptions()) else error = "Camera access is off. Allow it in Settings › Apps › fileER › Permissions, or type the code instead."
+    }
+    val context = LocalContext.current
     Modal(if (offer.resume) "Resume a share?" else "Incoming share", onDismiss) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(offer.peer.emoji, fontSize = 30.sp); Spacer(Modifier.width(12.dp))
@@ -142,23 +202,26 @@ fun IncomingDialog(offer: TransferView, engine: Engine, app: AppActions, onDismi
                 Small("${offer.peer.address} · key ${shortFp(offer.peer.fingerprint)}… ${if (offer.paired) "· paired before" else "· new device"}")
             }
         }
-        Text("wants to send ${offer.fileCount} file${if (offer.fileCount == 1) "" else "s"} (${formatBytes(offer.totalBytes)})${if (offer.resume) "; ${formatBytes(offer.doneBytes)} already received and kept" else ""}.", color = p.ink)
-        if (free != null && free < offer.totalBytes - offer.doneBytes) Warning("Not enough free space: ${formatBytes(free)} available.")
-        Column(Modifier.fillMaxWidth().clip(ButtonShape).border(1.dp, p.line, ButtonShape).padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            for (file in offer.files.take(8)) Row { Text(file.path, color = p.ink, fontSize = 13.sp, modifier = Modifier.weight(1f)); Text(formatBytes(file.size), color = p.muted, fontFamily = Mono, fontSize = 12.sp) }
-            if (offer.fileCount > 8) Small("…and ${offer.fileCount - 8} more")
+        if (isText) Text("wants to send you a message (${"%,d".format(offer.textLength)} character${if (offer.textLength == 1) "" else "s"}). It is shown after you accept.", color = p.ink)
+        else {
+            Text("wants to send ${offer.fileCount} file${if (offer.fileCount == 1) "" else "s"} (${formatBytes(offer.totalBytes)})${if (offer.resume) "; ${formatBytes(offer.doneBytes)} already received and kept" else ""}.", color = p.ink)
+            if (free != null && free < offer.totalBytes - offer.doneBytes) Warning("Not enough free space: ${formatBytes(free)} available.")
+            Column(Modifier.fillMaxWidth().clip(ButtonShape).border(1.dp, p.line, ButtonShape).padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (file in offer.files.take(8)) Row { Text(file.path, color = p.ink, fontSize = 13.sp, modifier = Modifier.weight(1f)); Text(formatBytes(file.size), color = p.muted, fontFamily = Mono, fontSize = 12.sp) }
+                if (offer.fileCount > 8) Small("…and ${offer.fileCount - 8} more")
+            }
         }
         Field(code, { code = it.filter(Char::isDigit).take(4); error = "" }, "Type the 4-digit code shown on ${offer.peer.name}", number = true, mono = true)
-        Small("The code proves you are connected to that device and nobody is in between. A wrong code stops the share. Files are saved to Downloads › fileER.")
+        SecondaryButton("Scan QR code instead ⌗") {
+            error = ""
+            if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) scan.launch(scanOptions())
+            else askCamera.launch(android.Manifest.permission.CAMERA)
+        }
+        Small("The code proves you are connected to that device and nobody is in between. Scanning the QR code on the sender checks the same thing with a much longer number. A wrong code stops the share.${if (isText) "" else " Files are saved to Downloads › fileER."}")
         if (error.isNotEmpty()) Text(error, color = p.danger, fontSize = 14.sp)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
             SecondaryButton("Decline", danger = true) { scope.launch { app.attempt { engine.decline(offer.id) } } }
-            PrimaryButton("Accept ↓", enabled = code.length == 4) {
-                scope.launch {
-                    try { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engine.accept(offer.id, code) }; app.notify("Accepted. Receiving…"); app.go("transfers") }
-                    catch (failure: Exception) { error = failure.message ?: "Could not accept." }
-                }
-            }
+            PrimaryButton("Accept ↓", enabled = code.length == 4) { accept(null) }
         }
     }
 }
@@ -176,12 +239,14 @@ fun TransfersScreen(snapshot: Snapshot, app: AppActions) {
 private fun TransferCard(t: TransferView, app: AppActions) {
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val isText = t.kind == "text"
     Panel(alert = t.state == "failed") {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(t.peer.emoji, fontSize = 24.sp); Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text("${if (t.direction == "in") "From" else "To"} ${t.peer.name.ifEmpty { t.peer.address }}", color = p.ink, fontWeight = FontWeight.Bold)
-                Small("${t.fileCount} file${if (t.fileCount == 1) "" else "s"} · ${formatBytes(t.totalBytes)}")
+                Small(if (isText) "Message · ${"%,d".format(t.textLength)} characters" else "${t.fileCount} file${if (t.fileCount == 1) "" else "s"} · ${formatBytes(t.totalBytes)}")
             }
             Tag(STATE_LABEL[t.state] ?: t.state, stateTone(t.state))
         }
@@ -189,10 +254,17 @@ private fun TransferCard(t: TransferView, app: AppActions) {
             Column(Modifier.fillMaxWidth().clip(CardShape).background(p.highlight).border(1.dp, p.highlightLine, CardShape).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Label("Read this code to the receiver", p.emphasis)
                 Text(t.code.toCharArray().joinToString(" "), color = p.emphasis, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 44.sp, textAlign = TextAlign.Center)
-                Small("They type it on their device. If their device shows a request with a different sender, decline it.")
+                if (t.qr.isNotEmpty()) { QrImage(t.qr); Spacer(Modifier.heightIn(min = 8.dp)) }
+                Small("They type it on their device${if (t.qr.isNotEmpty()) ", or scan the QR code with fileER" else ""}. If their screen asks for a different number, stop: someone may be in between.")
             }
         }
-        if (t.totalBytes > 0 && t.state in setOf("sending", "accepted", "interrupted", "completed", "partial")) {
+        if (isText && t.text != null) {
+            Column(Modifier.fillMaxWidth().clip(CardShape).background(p.surface).border(1.dp, p.line, CardShape).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SelectionContainer { Text(t.text, color = p.ink, fontSize = 15.sp, maxLines = 30) }
+                Row { SecondaryButton("Copy ⧉") { copyText(context, t.text, app.notify) } }
+            }
+        }
+        if (!isText && t.totalBytes > 0 && t.state in setOf("sending", "accepted", "interrupted", "completed", "partial")) {
             Progress(t.doneBytes.toFloat() / t.totalBytes, danger = t.state == "interrupted")
             val eta = if (t.speed > 0) formatDuration((t.totalBytes - t.doneBytes).toDouble() / t.speed) else ""
             Small("${formatBytes(t.doneBytes)} of ${formatBytes(t.totalBytes)}${if (t.speed > 0) " · ${formatBytes(t.speed)}/s" else ""}${if (eta.isNotEmpty() && t.state != "completed") " · $eta left" else ""}")
@@ -203,7 +275,7 @@ private fun TransferCard(t: TransferView, app: AppActions) {
         if (t.fileCount > 4) Small("…and ${t.fileCount - 4} more")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (t.direction == "in" && t.state == "awaiting-user") PrimaryButton("Review ↓") { app.review(t.id) }
-            if (t.direction == "out" && t.state in setOf("interrupted", "failed")) PrimaryButton("Resume ↻") { app.engine.resume(t.id) }
+            if (t.direction == "out" && t.state in setOf("interrupted", "failed")) PrimaryButton(if (isText) "Send again" else "Resume ↻") { app.engine.resume(t.id) }
             if (t.live) SecondaryButton("Cancel", danger = true) { scope.launch { app.attempt { app.engine.cancel(t.id) } } }
         }
     }
@@ -215,7 +287,8 @@ private fun TransferCard(t: TransferView, app: AppActions) {
 fun HistoryScreen(snapshot: Snapshot, app: AppActions) {
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
-    Heading("History", "Finished, failed and declined shares on this device.") {
+    val context = LocalContext.current
+    Heading("History", "Finished, failed and declined shares on this device. File contents are not kept here; messages are, on this device only, until you clear the history.") {
         if (snapshot.history.isNotEmpty()) SecondaryButton("Clear") { scope.launch { app.attempt { app.engine.clearHistory() } } }
     }
     if (snapshot.history.isEmpty()) Empty("↺", "No history yet", "Shares you send or receive are listed here.")
@@ -227,8 +300,16 @@ fun HistoryScreen(snapshot: Snapshot, app: AppActions) {
                 Text("${h.peerEmoji} ${h.peerName}", color = p.ink, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 Tag(STATE_LABEL[h.state] ?: h.state, stateTone(h.state))
             }
-            Small("${format.format(Date(h.at))} · ${h.files} file${if (h.files == 1) "" else "s"} · ${formatBytes(h.bytes)}")
-            if (h.names.isNotEmpty()) Small(h.names.joinToString(", ") + if (h.files > h.names.size) "…" else "", p.subtle)
+            if (h.kind == "text") {
+                Small("${format.format(Date(h.at))} · Message")
+                h.text?.let { text ->
+                    SelectionContainer { Text(text, color = p.ink, fontSize = 13.sp, maxLines = 4) }
+                    Row { QuietButton("Copy") { copyText(context, text, app.notify) } }
+                }
+            } else {
+                Small("${format.format(Date(h.at))} · ${h.files} file${if (h.files == 1) "" else "s"} · ${formatBytes(h.bytes)}")
+                if (h.names.isNotEmpty()) Small(h.names.joinToString(", ") + if (h.files > h.names.size) "…" else "", p.subtle)
+            }
             if (h.error.isNotEmpty()) Small(h.error, p.danger)
         }
     }
@@ -254,7 +335,7 @@ fun SettingsScreen(snapshot: Snapshot, app: AppActions, dark: Boolean, accent: S
                 }
             }
         }
-        Section("03", "Verification", "4-digit comparison code", open) { open = it }.let { if (it) Small("Every share, resumes included, is confirmed by typing the 4-digit code the sender shows. The code is derived from random numbers from both devices and both device keys, so a device in between cannot match it. Three wrong codes in 10 minutes pause offers from that device. QR verification is not available yet.") }
+        Section("03", "Verification", "4-digit code or QR code", open) { open = it }.let { if (it) Small("Every share, resumes and messages included, is confirmed by typing the 4-digit code the sender shows, or by scanning the QR code shown next to it (the camera is used only for that). Both are derived from random numbers from both devices and both device keys, so a device in between cannot match them; the QR code carries a much longer number. Three wrong checks in 10 minutes pause offers from that device.") }
         Section("04", "Receiving", "Downloads › fileER", open) { open = it }.let {
             if (it) {
                 Small("Received files are saved to Downloads › fileER, keeping folder structure. Files stay hidden from other apps until they are complete; an existing file is never overwritten (a number is added). Unfinished files are removed after 7 days.")

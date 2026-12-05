@@ -56,13 +56,11 @@ To send a link, a password or a short note without making a file:
 
 The receiver sees only who is sending and how long the message is. The text appears after they confirm the code, with a **Copy** button. Messages are kept in **History** on both devices; nothing is saved as a file.
 
-The Android app cannot receive messages yet; fileER tells you so instead of sending.
-
 ## 6. Scan the QR code instead of typing
 
 The sender's screen shows a QR code next to the 4-digit code. On the receiving device, tap **Scan QR code instead ⌗** in the incoming window and point the camera at the sender's screen. A match accepts the share at once.
 
-- Works on iPhone, iPad, the Mac app, and the desktop web app in Chrome or Edge with a camera. Elsewhere, type the code.
+- Works on iPhone, iPad, Android, the Mac app and the Windows app, and the desktop web app in a browser, as long as the device has a camera. Without one, type the code.
 - The first time, allow camera access when asked.
 - A QR code from a different share is refused and you can try again. A QR code that does not match this share stops it, like a wrong code.
 
