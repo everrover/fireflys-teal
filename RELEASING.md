@@ -107,7 +107,7 @@ Copy-Item android\app\build\outputs\bundle\release\app-release.aab "release\file
 Check the signature (it must show your release certificate, not "Android Debug"):
 
 ```powershell
-& "$env:LOCALAPPDATA\Android\Sdk\build-tools\36.0.0\apksigner.bat" verify --print-certs "release\fileER-$v.apk"
+& "$env:USERPROFILE\.jdks\jdk-17.0.21.1+2\bin\java.exe" -jar "$env:LOCALAPPDATA\Android\Sdk\build-tools\36.0.0\lib\apksigner.jar" verify --print-certs "release\fileER-$v.apk"
 ```
 
 ### Installing the release APK
