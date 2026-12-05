@@ -4,6 +4,8 @@
 <dict>
 	<!-- Mac build (Mac Catalyst): sandboxed, talks to devices on the local network, saves into ~/Downloads/fileER, reads files the user picks. -->
 	<key>com.apple.security.app-sandbox</key><true/>
+	<!-- Mac Catalyst always uses the data protection keychain, which needs this and a real signing team (else error -34018). -->
+	<key>keychain-access-groups</key><array><string>$(AppIdentifierPrefix)local.deyli.app</string></array>
 	<key>com.apple.security.network.client</key><true/>
 	<key>com.apple.security.network.server</key><true/>
 	<key>com.apple.security.files.user-selected.read-only</key><true/>

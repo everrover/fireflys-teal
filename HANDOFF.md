@@ -27,7 +27,7 @@ Notes for picking this project up on another machine (or in a new Claude session
 
 - **Node TLS session resumption** returns an empty peer certificate on resumed sessions, which breaks fingerprint pinning. Client agent uses `maxCachedSessions: 0`, server sets `SSL_OP_NO_TICKET`. Keep both.
 - **iOS listener** must hold a strong reference to each `PeerConnection`, or connections are dropped silently.
-- **Mac Catalyst keychain:** an ad-hoc signed build has no keychain-access-groups entitlement, so the data protection keychain fails with -34018. On Mac the identity uses the login keychain (`kSecUseDataProtectionKeychain: false`, see `ios/Deyli/Identity.swift`). With a real Apple team this workaround can go.
+- **Mac Catalyst keychain:** Catalyst always uses the data protection keychain, so the Mac build needs the `keychain-access-groups` entitlement and a real Apple team (a free one counts) with a provisioning profile. Ad-hoc signing fails with -34018.
 - **iOS Simulator shares the Mac's network,** so it collides with a desktop on 53317. Give it its own port: `xcrun simctl spawn booted defaults write local.deyli.app deyli-port -int 53320`. Its Bonjour browsing can take ~35 s after a relaunch.
 - **App icon PNG** must be opaque and rendered properly; an earlier SVG conversion produced a solid black square.
 

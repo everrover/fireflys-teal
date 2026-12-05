@@ -233,7 +233,7 @@ struct LocalNetworkIntro: View {
                 BrandTile(size: 64)
                 Heading(title: "Hello, \(name)", description: "fileER sends files straight between your devices on the same Wi-Fi or hotspot. No internet, cloud or account.")
                 Notice(text: "Next, iOS will ask to let fileER find and connect to devices on your local network. Allow it, or other devices cannot see or send to this one. You can change it later in iOS Settings › Privacy & Security › Local Network.")
-                Hint(text: "Every share is confirmed on both devices with a 4-digit code. Received files appear in the Files app under On My iPhone › fileER › Received.")
+                Hint(text: "Every share is confirmed on both devices with a 4-digit code. Received files are saved in \(DeviceKind.receivedLocation).")
                 Button("Continue") { model.confirmLocalNetwork() }.themedButton(.primary)
             }.padding(24).frame(maxWidth: 560, alignment: .leading)
         }

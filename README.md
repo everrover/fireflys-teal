@@ -99,7 +99,7 @@ MacBook: the same SwiftUI app runs natively on macOS 14+ through Mac Catalyst (s
 cd ios && xcodebuild -scheme Deyli -destination 'platform=macOS,variant=Mac Catalyst' -derivedDataPath build/dd build && open build/dd/Build/Products/Debug-maccatalyst/Deyli.app
 ```
 
-To give the Mac build to someone else, set your Apple team in Signing & Capabilities and archive it; the ad-hoc signature used here only runs on this Mac. On a simulator the app shares the Mac's network, so give it its own port if a desktop instance uses 53317: `xcrun simctl spawn booted defaults write local.deyli.app deyli-port -int 53320`.
+The Mac build needs your Apple team in Signing & Capabilities: its device key lives in a keychain that ad-hoc signing cannot use. Run it from Xcode once (or add `-allowProvisioningUpdates` to the command above) to create the provisioning profile. To give it to someone else, archive it with a paid team. On a simulator the app shares the Mac's network, so give it its own port if a desktop instance uses 53317: `xcrun simctl spawn booted defaults write local.deyli.app deyli-port -int 53320`.
 
 ### Code map
 

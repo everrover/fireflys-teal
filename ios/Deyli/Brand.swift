@@ -66,13 +66,15 @@ enum DeviceKind {
         default: raw.isEmpty ? "" : "linux"
         }
     }
-    /// Where received files land, as the user finds them.
-    static var receivedLocation: String {
-        switch local {
-        case "macos": "Downloads › fileER"
-        case "ipados": "Files › On My iPad › fileER › Received"
-        default: "Files › On My iPhone › fileER › Received"
-        }
+    /// Where received files land, as the user finds them. Follows the same compile-time split as `AppModel.destination`.
+    @MainActor static var receivedLocation: String {
+        #if targetEnvironment(macCatalyst)
+        return "Downloads › fileER"
+        #else
+        // The iPad build running on a Mac saves inside its app container, which has no Files app path.
+        if ProcessInfo.processInfo.isiOSAppOnMac { return (AppModel.destination.path as NSString).abbreviatingWithTildeInPath }
+        return "Files › On My \(local == "ipados" ? "iPad" : "iPhone") › fileER › Received"
+        #endif
     }
     static func symbol(_ platform: String) -> String {
         switch platform {

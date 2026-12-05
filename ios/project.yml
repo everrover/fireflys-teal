@@ -28,7 +28,7 @@ targets:
         SUPPORTS_MACCATALYST: YES
         DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER: NO
         "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]": Deyli/Deyli-mac.entitlements
-        "CODE_SIGN_IDENTITY[sdk=macosx*]": "-"
+        "CODE_SIGN_IDENTITY[sdk=macosx*]": "Apple Development"
         MACOSX_DEPLOYMENT_TARGET: "14.0"
   DeyliTests:
     type: bundle.unit-test

@@ -117,7 +117,7 @@ The engine is a single object kept on `globalThis` that survives hot reload. Res
 Node's TLS session resumption returns an empty peer certificate on resumed sessions. Keep `maxCachedSessions: 0` on the client agent and `SSL_OP_NO_TICKET` on the server.
 
 ### Mac app: "fileER could not start: … OSStatus error -34018"
-An ad-hoc-signed Mac Catalyst build has no keychain-access-groups entitlement, so the data protection keychain refuses it. On Mac the identity uses the login keychain (`kSecUseDataProtectionKeychain: false` in `ios/Deyli/Identity.swift`). If this error comes back, check that this code path is still there for `targetEnvironment(macCatalyst)`.
+Mac Catalyst always uses the data protection keychain (`kSecUseDataProtectionKeychain: false` is ignored there), so the app needs the `keychain-access-groups` entitlement in `ios/Deyli/Deyli-mac.entitlements`, which only works with a real signing team. Pick your team in Xcode › Signing & Capabilities and run once from Xcode so it creates the Mac provisioning profile. Ad-hoc signing ("Sign to Run Locally") cannot start the app.
 
 ### Mac app shows old behaviour after a rebuild
 The old process was still running. Quit it (or `pkill -f Deyli.app/Contents/MacOS`) and open the new build from `ios/build/mac/Build/Products/Debug-maccatalyst/`.
