@@ -4,6 +4,8 @@ fileER sends files, folders and short messages directly between your own devices
 
 It runs on iPhone, iPad, Mac, Windows, Linux and Android.
 
+Android test builds are not in the Play Store yet: see README › Android › [Testing on your own phone](README.md#testing-on-your-own-phone) to install the APK.
+
 ## 1. First start
 
 1. Open fileER. It gives the device a random name and emoji, for example 🐙 Quick Octopus. You can change them in **Settings › Identity**.

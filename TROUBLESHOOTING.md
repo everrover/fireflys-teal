@@ -140,6 +140,9 @@ The emulator is behind NAT, so discovery does not reach it. Add the desktop at `
 ### Android: SecurityException when testing the share sheet with adb
 `adb shell am start` cannot grant access to a MediaStore URI it does not own. Test sharing from the system picker or a real app instead.
 
+### Android: "App not installed" when installing a test APK
+The installed fileER was built on another PC (different debug signing key). Uninstall it first, then install the new APK; other devices will then see a new key, so forget the phone in their Settings › Paired devices. If Play Protect blocks it, choose **Install anyway**; if the phone says installing from this source is not allowed, allow it for the app you opened the APK from (Files, Drive, Chrome).
+
 ### Android build on Windows: SDK not found
 In `android/local.properties`, write the SDK path with forward slashes (or escaped backslashes).
 
