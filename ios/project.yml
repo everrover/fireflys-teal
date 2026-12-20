@@ -11,6 +11,9 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
     CODE_SIGN_STYLE: Automatic
     "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+    # Your Apple team, so regenerating the project keeps the signing team (Xcode › Settings › Accounts).
+    # The Mac and device builds need a real team: ad-hoc signing cannot open the app's keychain.
+    DEVELOPMENT_TEAM: RSKJBC62KP
     GENERATE_INFOPLIST_FILE: NO
 targets:
   Deyli:
@@ -29,6 +32,7 @@ targets:
         DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER: NO
         "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]": Deyli/Deyli-mac.entitlements
         "CODE_SIGN_IDENTITY[sdk=macosx*]": "Apple Development"
+        CODE_SIGN_IDENTITY: "Apple Development"
         MACOSX_DEPLOYMENT_TARGET: "14.0"
   DeyliTests:
     type: bundle.unit-test

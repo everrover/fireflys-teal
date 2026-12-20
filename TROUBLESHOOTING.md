@@ -119,6 +119,15 @@ Node's TLS session resumption returns an empty peer certificate on resumed sessi
 ### Mac app: "fileER could not start: … OSStatus error -34018"
 Mac Catalyst always uses the data protection keychain (`kSecUseDataProtectionKeychain: false` is ignored there), so the app needs the `keychain-access-groups` entitlement in `ios/Deyli/Deyli-mac.entitlements`, which only works with a real signing team. Pick your team in Xcode › Signing & Capabilities and run once from Xcode so it creates the Mac provisioning profile. Ad-hoc signing ("Sign to Run Locally") cannot start the app.
 
+### iPhone: "The developer disk image could not be mounted on this device"
+The phone is paired but not actually connected, so `xcodebuild` waits for a destination that never appears and eventually reports a timeout. Plug it in (or put it on the same Wi-Fi) and unlock it; `xcrun devicectl list devices` has to show it as connected, not just paired. `ios/scripts/build-device.sh` checks this first and stops straight away.
+
+### iPhone: a device id that xcodebuild does not recognise
+A device has two ids and they are not interchangeable: `xcodebuild -destination` wants the hardware udid (`00008150-…`), while `devicectl` wants its own identifier (`4C9A304F-…`). `xcrun devicectl list devices` prints the second; the first is in `--json-output` under `hardwareProperties.udid`. `build-device.sh` resolves both, so `DEVICE=` accepts either one or the device's name.
+
+### Mac app: "No profiles for 'local.deyli.app' were found"
+Automatic signing has your certificate but no Mac Catalyst provisioning profile, and `xcodebuild` will not create one unless it is allowed to. Build with `ios/scripts/build-mac.sh`, which passes `-allowProvisioningUpdates`; a bare `xcodebuild … -destination 'platform=macOS,variant=Mac Catalyst' build` fails until the profile exists. If it still fails, check that the team in `ios/project.yml` matches your certificate: `security find-certificate -c "$(security find-identity -v -p codesigning | sed -n 's/.*"\(.*\)".*/\1/p' | head -1)" -p | openssl x509 -noout -subject` prints it as the OU.
+
 ### Mac app shows old behaviour after a rebuild
 The old process was still running. Quit it (or `pkill -f Deyli.app/Contents/MacOS`) and open the new build from `ios/build/mac/Build/Products/Debug-maccatalyst/`.
 

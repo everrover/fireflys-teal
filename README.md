@@ -106,7 +106,13 @@ No Xcode window needed. The signing team is already saved in `Deyli.xcodeproj`, 
 xcrun devicectl list devices
 ```
 
-3. Build, sign and install in one step (archive + export + `devicectl device install`):
+3. Build, sign and install in one step. For everyday work use the debug script, which builds, installs and launches:
+
+```bash
+ios/scripts/build-device.sh
+```
+
+   For a signed `.ipa` to keep or pass on, archive and export instead (slower):
 
 ```bash
 INSTALL=1 ios/scripts/build-release.sh
@@ -114,8 +120,18 @@ INSTALL=1 ios/scripts/build-release.sh
 
 4. On the phone, the first launch of a development build needs the certificate trusted: Settings › General › **VPN & Device Management** › your developer account › **Trust**. Then open fileER, allow **Local Network** and notifications, and keep the phone on the same Wi-Fi as the other device.
 
+Simulator: no signing and no device needed, so this is the quickest way to try a change on both idioms:
+
+```bash
+ios/scripts/build-sim.sh                                 # the default iPhone simulator
+DEVICE='iPad Pro 11-inch (M5)' ios/scripts/build-sim.sh  # an iPad instead
+```
+
+`xcrun simctl list devices available` names the simulators. The simulator shares the Mac's network, so pass `PORT=53320` if a desktop instance already has 53317.
+
 Notes:
 
+- `build-device.sh` picks the one connected device; `DEVICE=` takes its name or either id. It refuses a paired-but-disconnected phone instead of letting `xcodebuild` time out.
 - Do **not** run `xcodegen` before a release build: it rewrites `Deyli.xcodeproj` and drops the signing team saved in it. `xcodegen` is for the Xcode flow above only.
 - Leave `INSTALL` out to only produce `ios/build/release/export/fileER.ipa`.
 - If `devicectl` picks the wrong device or finds none, name it: `DEVICE=<udid> INSTALL=1 ios/scripts/build-release.sh` (the udid is the identifier column of `xcrun devicectl list devices`).
@@ -125,10 +141,10 @@ Notes:
 MacBook: the same SwiftUI app runs natively on macOS 14+ through Mac Catalyst (sidebar layout, sandboxed, saves to `~/Downloads/fileER`). In Xcode pick the **My Mac (Mac Catalyst)** destination, or:
 
 ```bash
-cd ios && xcodebuild -scheme Deyli -destination 'platform=macOS,variant=Mac Catalyst' -derivedDataPath build/dd build && open build/dd/Build/Products/Debug-maccatalyst/Deyli.app
+ios/scripts/build-mac.sh
 ```
 
-The Mac build needs your Apple team in Signing & Capabilities: its device key lives in a keychain that ad-hoc signing cannot use. Run it from Xcode once (or add `-allowProvisioningUpdates` to the command above) to create the provisioning profile. To give it to someone else, archive it with a paid team. On a simulator the app shares the Mac's network, so give it its own port if a desktop instance uses 53317: `xcrun simctl spawn booted defaults write local.deyli.app deyli-port -int 53320`.
+The script builds, signs with the team saved in the project and opens the app; `OPEN=0` builds only, `DEVELOPMENT_TEAM=ABCDE12345` signs with another team. The Mac build needs a real Apple team, because its device key lives in a keychain that ad-hoc signing cannot use, so the script passes `-allowProvisioningUpdates` to create the Mac Catalyst provisioning profile the first time. Plain `xcodebuild … build` without that flag fails with *No profiles for 'local.deyli.app' were found*. To give it to someone else, archive it with a paid team. On a simulator the app shares the Mac's network, so give it its own port if a desktop instance uses 53317: `xcrun simctl spawn booted defaults write local.deyli.app deyli-port -int 53320`.
 
 ### Code map
 
