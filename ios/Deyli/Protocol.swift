@@ -62,6 +62,15 @@ enum DeyliProtocol {
     /// Announced in GET /v1/info so senders know what an older peer cannot take.
     static let features = ["text", "qr"]
     static let maxText = 64 * 1024
+    /// Choices for how long a share's 4-digit code stays valid, in minutes. 0 = no timer.
+    static let codeTimeouts = [0, 2, 5, 15]
+    static let defaultCodeTimeout = 5
+    /// Seconds a sender waits for the receiver, from the `codeTtl` (ms) in its reveal answer: 0 = no timer, nil = an older app.
+    /// The extra 30 seconds let the receiver's own answer arrive first.
+    static func answerWait(codeTtl: Double?) -> TimeInterval {
+        guard let codeTtl, codeTtl.isFinite, codeTtl >= 0 else { return 600 }
+        return codeTtl == 0 ? .infinity : min(codeTtl / 1000, Double(codeTimeouts.max()! * 60)) + 30
+    }
 
     static func chunkCount(_ size: Int64) -> Int { Int((size + Int64(chunkSize) - 1) / Int64(chunkSize)) }
     static func chunkRange(_ size: Int64, _ index: Int) -> Range<Int64> {

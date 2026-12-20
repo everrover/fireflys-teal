@@ -335,7 +335,7 @@ fun SettingsScreen(snapshot: Snapshot, app: AppActions, dark: Boolean, accent: S
                 }
             }
         }
-        Section("03", "Verification", "4-digit code or QR code", open) { open = it }.let { if (it) Small("Every share, resumes and messages included, is confirmed by typing the 4-digit code the sender shows, or by scanning the QR code shown next to it (the camera is used only for that). Both are derived from random numbers from both devices and both device keys, so a device in between cannot match them; the QR code carries a much longer number. Three wrong checks in 10 minutes pause offers from that device.") }
+        Section("03", "Verification", "4-digit code or QR code", open) { open = it }.let { if (it) VerificationSection(snapshot, app) }
         Section("04", "Receiving", "Downloads › fileER", open) { open = it }.let {
             if (it) {
                 Small("Received files are saved to Downloads › fileER, keeping folder structure. Files stay hidden from other apps until they are complete; an existing file is never overwritten (a number is added). Unfinished files are removed after 7 days.")
@@ -395,6 +395,23 @@ private fun IdentitySection(snapshot: Snapshot, app: AppActions) {
             SecondaryButton("New random name") { val (n, e) = local.deyli.app.DeyliProtocol.randomName(); name = n; emoji = e }
             PrimaryButton("Save", enabled = name != snapshot.name || emoji != snapshot.emoji) { scope.launch { if (app.attempt { app.engine.updateIdentity(name, emoji) }) app.notify("Saved.") } }
         }
+    }
+}
+
+@Composable
+private fun VerificationSection(snapshot: Snapshot, app: AppActions) {
+    val scope = rememberCoroutineScope()
+    Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Label("Code expires after")
+        Tags {
+            for (minutes in DeyliProtocol.CODE_TIMEOUTS) {
+                val text = if (minutes == 0) "No timer" else "$minutes min"
+                val choose = { scope.launch { if (app.attempt { app.engine.updateCodeTimeout(minutes) }) app.notify("Saved.") }; Unit }
+                if (minutes == snapshot.codeTimeout) PrimaryButton("✓ $text", onClick = choose) else SecondaryButton(text, onClick = choose)
+            }
+        }
+        Small("Applies to shares you receive: if the code is not entered in time, the share stops and the sender has to send again. With no timer it waits until you accept or decline.")
+        Small("Every share, resumes and messages included, is confirmed by typing the 4-digit code the sender shows, or by scanning the QR code shown next to it (the camera is used only for that). Both are derived from random numbers from both devices and both device keys, so a device in between cannot match them; the QR code carries a much longer number. Three wrong checks in 10 minutes pause offers from that device.")
     }
 }
 

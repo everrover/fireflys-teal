@@ -124,6 +124,42 @@ test('scanning the sender QR code accepts; a QR for another share is refused wit
   b.failures.clear(); b.verified.clear();
 });
 
+test('the code expires after the receiver\u2019s timer, without counting as a failed check', async () => {
+  b.verified.clear();
+  assert.equal(b.settings.codeTimeout, 5, '5 minutes by default');
+  const note = path.join(source, 'nested', 'note.txt');
+  const { id, transfer } = await offer([note]);
+  const incoming = b.incoming.get(id);
+  assert.ok(Math.abs(incoming.codeExpiresAt - Date.now() - 5 * 60 * 1000) < 5000);
+  incoming.codeExpiresAt = Date.now() - 1;
+  await assert.rejects(b.acceptOffer(id, transfer.code), /code expired/);
+  assert.equal(incoming.state, 'expired');
+  await waitFor(() => transfer.state === 'failed', 'sender stops');
+  assert.match(transfer.error, /code expired/);
+  assert.equal(b.failures.size, 0);
+});
+
+test('the code timer can be changed or turned off', async () => {
+  b.verified.clear();
+  assert.throws(() => b.updateSettings({ codeTimeout: 3 }), /Choose/);
+  const note = path.join(source, 'nested', 'note.txt');
+  try {
+    for (const minutes of [2, 15, 0]) {
+      b.updateSettings({ codeTimeout: minutes });
+      const { id } = await offer([note]);
+      const incoming = b.incoming.get(id);
+      if (!minutes) {
+        assert.equal(incoming.codeExpiresAt, 0);
+        incoming.createdAt -= 24 * 3600 * 1000;
+        b.tick();
+        assert.equal(incoming.state, 'awaiting-user', 'no timer: still waiting a day later');
+      } else assert.ok(Math.abs(incoming.codeExpiresAt - Date.now() - minutes * 60 * 1000) < 5000);
+      await a.cancel(id);
+      await b.rejectOffer(id);
+    }
+  } finally { b.updateSettings({ codeTimeout: 5 }); }
+});
+
 test('a wrong code stops the share on both sides', async () => {
   const { id, transfer } = await offer([path.join(source, 'nested', 'note.txt')]);
   const wrong = String((Number(transfer.code) + 1) % 10000).padStart(4, '0');

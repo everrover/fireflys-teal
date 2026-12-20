@@ -34,6 +34,15 @@ final class ProtocolTests: XCTestCase {
         XCTAssertEqual(DeyliProtocol.chunkRange(size, 2), Int64(DeyliProtocol.chunkSize) * 2..<size)
     }
 
+    func testSenderWaitFollowsTheReceiversCodeTimer() {
+        XCTAssertEqual(DeyliProtocol.answerWait(codeTtl: nil), 600, "older receiver")
+        XCTAssertEqual(DeyliProtocol.answerWait(codeTtl: 0), .infinity, "no timer")
+        XCTAssertEqual(DeyliProtocol.answerWait(codeTtl: 120_000), 150)
+        XCTAssertEqual(DeyliProtocol.answerWait(codeTtl: 900_000), 930)
+        XCTAssertEqual(DeyliProtocol.answerWait(codeTtl: 1e12), 930, "capped at the longest choice")
+        XCTAssertEqual(DeyliProtocol.answerWait(codeTtl: -1), 600)
+    }
+
     func testCertificateBuilderMakesParsableCertificate() throws {
         var error: Unmanaged<CFError>?
         let key = try XCTUnwrap(SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeECSECPrimeRandom, kSecAttrKeySizeInBits: 256] as CFDictionary, &error))

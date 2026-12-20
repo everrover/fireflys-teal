@@ -55,8 +55,8 @@ You paired with this device before, and it now has a different key. This usually
 ### "The other device speaks a different protocol version. Update both apps."
 The two apps are too far apart in version. Update both to the latest build.
 
-### "The receiver did not answer within 10 minutes."
-An offer waits 10 minutes for the receiver to accept. Send it again when the other person is ready.
+### "The code expired before it was entered." / "The receiver did not answer in time."
+The receiver has a limited time to enter the code: 5 minutes unless they changed it under **Settings › Verification** (no timer, 2, 5 or 15 minutes). Send again when the other person is ready; you get a new code. An older fileER on either side still gives up after 10 minutes.
 
 ### "Not enough free space in the staging folder" / "… in the destination"
 fileER checks for free space before it accepts a share. It needs room for the files plus about 64 MB.

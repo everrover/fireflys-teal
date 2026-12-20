@@ -12,11 +12,12 @@ struct SettingsView: View {
     @State private var emoji = ""
     @State private var port = ""
     @State private var discovery = true
+    @State private var codeTimeout = DeyliProtocol.defaultCodeTimeout
     @State private var loaded = false
     @State private var error = ""
     @State private var forget: PairedDevice?
 
-    private var dirty: Bool { loaded && (name != model.identity?.name || emoji != model.identity?.emoji || port != "\(model.preferredPort)" || discovery != model.discoveryOn) }
+    private var dirty: Bool { loaded && (name != model.identity?.name || emoji != model.identity?.emoji || port != "\(model.preferredPort)" || discovery != model.discoveryOn || codeTimeout != model.codeTimeout) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -28,6 +29,11 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Label("Comparison code (default): the receiver types the 4 digits shown by the sender", systemImage: "largecircle.fill.circle").font(Fonts.text(13)).foregroundStyle(palette.ink)
                     Label("QR code: not available yet", systemImage: "circle").font(Fonts.text(13)).foregroundStyle(palette.muted)
+                    FieldLabel(text: "Code expires after")
+                    Picker("Code expires after", selection: $codeTimeout) {
+                        ForEach(DeyliProtocol.codeTimeouts, id: \.self) { minutes in Text(minutes == 0 ? "No timer" : "\(minutes) min").tag(minutes) }
+                    }.pickerStyle(.segmented)
+                    Hint(text: "Applies to shares you receive: if the code is not entered in time, the share stops and the sender has to send again. With no timer it waits until you accept or decline.")
                     Hint(text: "Every share is confirmed on both devices, resumes included; there is no auto-accept. A wrong code stops the share, warns both people and blocks retries from that device for 10 minutes after 3 failures.")
                 }
             }
@@ -52,12 +58,13 @@ struct SettingsView: View {
         }
     }
 
-    private func reset() { name = model.identity?.name ?? ""; emoji = model.identity?.emoji ?? ""; port = "\(model.preferredPort)"; discovery = model.discoveryOn; error = "" }
+    private func reset() { name = model.identity?.name ?? ""; emoji = model.identity?.emoji ?? ""; port = "\(model.preferredPort)"; discovery = model.discoveryOn; codeTimeout = model.codeTimeout; error = "" }
 
     private func save() {
         do {
             if name != model.identity?.name || emoji != model.identity?.emoji { try model.updateIdentity(name: name, emoji: emoji) }
             if port != "\(model.preferredPort)" || discovery != model.discoveryOn { try model.updateNetwork(discovery: discovery, port: Int(port) ?? -1) }
+            model.updateCodeTimeout(codeTimeout)
             error = ""; model.notify("Settings saved.")
         } catch let failure { error = failure.localizedDescription }
     }

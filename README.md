@@ -77,7 +77,9 @@ After installing:
 
 Tests: `npm test` (protocol vectors and end-to-end transfers between two in-process engines: folder, no overwrite, wrong code, drop and resume, changed key).
 
-iOS (needs Xcode and [XcodeGen](https://github.com/yonaskolb/XcodeGen)):
+### iOS and iPadOS
+
+Needs Xcode and [XcodeGen](https://github.com/yonaskolb/XcodeGen):
 
 ```bash
 cd ios && xcodegen && open Deyli.xcodeproj
@@ -92,6 +94,33 @@ DEVELOPMENT_TEAM=<team id> ios/scripts/build-release.sh
 ```
 
 `METHOD` picks the export: `debugging` (default; the only one a free Personal Team can use, profiles expire after 7 days and run only on registered devices), `release-testing` (Ad Hoc) or `app-store-connect` (TestFlight / App Store), both need a paid Apple Developer account.
+
+#### Testing on your own iPhone, from the command line
+
+No Xcode window needed. The signing team is already saved in `Deyli.xcodeproj`, so `DEVELOPMENT_TEAM` can be left out; set it only to sign with a different team.
+
+1. Plug the iPhone in with a USB cable, unlock it, and tap **Trust** on the "Trust This Computer?" prompt.
+2. Check the Mac sees it (it should be listed as connected):
+
+```bash
+xcrun devicectl list devices
+```
+
+3. Build, sign and install in one step (archive + export + `devicectl device install`):
+
+```bash
+INSTALL=1 ios/scripts/build-release.sh
+```
+
+4. On the phone, the first launch of a development build needs the certificate trusted: Settings › General › **VPN & Device Management** › your developer account › **Trust**. Then open fileER, allow **Local Network** and notifications, and keep the phone on the same Wi-Fi as the other device.
+
+Notes:
+
+- Do **not** run `xcodegen` before a release build: it rewrites `Deyli.xcodeproj` and drops the signing team saved in it. `xcodegen` is for the Xcode flow above only.
+- Leave `INSTALL` out to only produce `ios/build/release/export/fileER.ipa`.
+- If `devicectl` picks the wrong device or finds none, name it: `DEVICE=<udid> INSTALL=1 ios/scripts/build-release.sh` (the udid is the identifier column of `xcrun devicectl list devices`).
+- The archive step is quiet by design; it prints only errors, signing warnings and `ARCHIVE SUCCEEDED`. On failure, re-run the `xcodebuild … archive` line from the script without the `grep` to see the full log.
+- Updating: install a newer build over the old one; the device key, paired devices and history are kept. A `debugging` export stops launching 7 days after it is signed on a free Personal Team — rebuild to renew it.
 
 MacBook: the same SwiftUI app runs natively on macOS 14+ through Mac Catalyst (sidebar layout, sandboxed, saves to `~/Downloads/fileER`). In Xcode pick the **My Mac (Mac Catalyst)** destination, or:
 
@@ -201,6 +230,12 @@ Two browsers can share only through an app host.
 - A wrong proof aborts the share like a wrong code; there is no automatic fallback
 
 A failed check aborts the share, warns both users and rate-limits retries.
+
+**Code timer**
+
+- The code, and the QR code with it, expires 5 minutes after it appears. The receiver can change this in Settings › Verification: no timer, 2, 5 or 15 minutes. No countdown is shown
+- The receiver enforces its own setting; an expired share is reported to the sender as failed and does not count as a failed check
+- The reveal answer carries `codeTtl` in milliseconds (0 = no timer) so the sender waits as long as the receiver does. Senders without it, and senders talking to an older receiver, stop after 10 minutes
 
 ### Browser guests
 

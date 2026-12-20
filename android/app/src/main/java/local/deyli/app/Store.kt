@@ -33,6 +33,10 @@ class Settings(context: Context) {
     var port: Int
         get() = prefs.getInt("deyli-port", DeyliProtocol.DEFAULT_PORT)
         set(value) = prefs.edit().putInt("deyli-port", value).apply()
+    /** Minutes a received share's code stays valid; 0 = no timer. */
+    var codeTimeout: Int
+        get() = prefs.getInt("deyli-code-timeout", DeyliProtocol.DEFAULT_CODE_TIMEOUT).takeIf { it in DeyliProtocol.CODE_TIMEOUTS } ?: DeyliProtocol.DEFAULT_CODE_TIMEOUT
+        set(value) = prefs.edit().putInt("deyli-code-timeout", value).apply()
     var manual: List<String>
         get() = runCatching { JSONArray(prefs.getString("deyli-manual", "[]")).let { a -> List(a.length()) { a.getString(it) } } }.getOrDefault(emptyList())
         set(value) = prefs.edit().putString("deyli-manual", JSONArray(value).toString()).apply()

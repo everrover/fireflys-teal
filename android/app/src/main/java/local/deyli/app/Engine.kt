@@ -71,6 +71,8 @@ class Transfer(val id: String, val direction: String, var peer: Peer, val files:
     /** Sender: the QR payload shown next to the code. Receiver: the proof a scanned QR must contain. */
     var qr = ""
     var qrProof = ""
+    /** Receiver: when the code stops being accepted; 0 = no timer. */
+    var codeExpiresAt = 0L
     var doneBytes = 0L
     val createdAt = now()
     var updatedAt = now()
@@ -105,7 +107,7 @@ data class HistoryEntry(val id: String, val direction: String, val peerName: Str
 data class Snapshot(
     val ready: Boolean = false, val startupError: String = "", val id: String = "", val name: String = "", val emoji: String = "", val fingerprint: String = "",
     val addresses: List<String> = emptyList(), val port: Int = DeyliProtocol.DEFAULT_PORT, val peer: String = "starting", val peerError: String = "", val retryAt: Long = 0, val scanning: Boolean = false,
-    val discovery: Boolean = true, val manual: List<String> = emptyList(), val devices: List<DeviceView> = emptyList(), val transfers: List<TransferView> = emptyList(),
+    val discovery: Boolean = true, val codeTimeout: Int = DeyliProtocol.DEFAULT_CODE_TIMEOUT, val manual: List<String> = emptyList(), val devices: List<DeviceView> = emptyList(), val transfers: List<TransferView> = emptyList(),
     val history: List<HistoryEntry> = emptyList(), val paired: List<PairedDevice> = emptyList(), val freeBytes: Long? = null, val version: Long = 0,
 )
 
@@ -228,7 +230,7 @@ class Engine(private val context: Context) {
         if (req.method == "POST" && parts.size == 2) return ok(receiveOffer(req.body.readJson(), req))
         val offer = synchronized(lock) { incoming[parts.getOrNull(2)] }
         if (offer == null || offer.peer.fingerprint != req.fingerprint) throw HttpError(404, "No such share.", "unknown-share")
-        if (req.method == "POST" && parts.getOrNull(3) == "reveal" && parts.size == 4) { receiveReveal(offer, req.body.readJson()); return ok(JSONObject().put("ok", true)) }
+        if (req.method == "POST" && parts.getOrNull(3) == "reveal" && parts.size == 4) return ok(receiveReveal(offer, req.body.readJson()))
         if (req.method == "GET" && parts.size == 3) return ok(offerStatus(offer))
         if (req.method == "POST" && parts.getOrNull(3) == "cancel" && parts.size == 4) { closeIncoming(offer, "cancelled", "The sender cancelled."); return ok(JSONObject()) }
         if (parts.getOrNull(3) == "files" && parts.size >= 6) {
@@ -289,7 +291,20 @@ class Engine(private val context: Context) {
         return JSONObject().put("shareId", shareId).put("nonce", offer.receiverSecret).put("receiver", JSONObject().put("id", identity.id).put("name", identity.name).put("emoji", identity.emoji))
     }
 
-    private fun receiveReveal(offer: Transfer, body: JSONObject) {
+    /** Expires an unanswered offer: before the code exists after 10 minutes, afterwards when the code's timer ends (if any). */
+    private fun expireIfDue(offer: Transfer) {
+        synchronized(lock) {
+            val message = when {
+                offer.state == "verifying" && now() - offer.createdAt > OFFER_TTL -> "Not answered within 10 minutes."
+                offer.state == "awaiting-user" && offer.codeExpiresAt > 0 && now() >= offer.codeExpiresAt -> "The code expired before it was entered. Send again to get a new one."
+                else -> return
+            }
+            offer.state = "expired"; offer.error = message; offer.updatedAt = now()
+        }
+        scope.launch { addHistory(offer) }
+    }
+
+    private fun receiveReveal(offer: Transfer, body: JSONObject): JSONObject {
         if (offer.state != "verifying") throw HttpError(409, "This share is not waiting for verification.")
         val secret = body.optString("secret")
         if (!Regex("^[a-f0-9]{64}$").matches(secret) || DeyliProtocol.commitment(secret) != offer.commit) {
@@ -300,12 +315,18 @@ class Engine(private val context: Context) {
         }
         offer.code = DeyliProtocol.comparisonCode(secret, offer.receiverSecret, offer.peer.fingerprint, identity.fingerprint)
         offer.qrProof = DeyliProtocol.qrProof(secret, offer.receiverSecret, offer.peer.fingerprint, identity.fingerprint)
+        // The code's timer starts now, with the setting as it is now. This device enforces it; the sender is only told.
+        val codeTtl = settings.codeTimeout * 60_000L
+        offer.codeExpiresAt = if (codeTtl > 0) now() + codeTtl else 0L
         setState(offer, "awaiting-user")
         view(offer)?.let { onIncoming(it) }
+        return JSONObject().put("ok", true).put("codeTtl", codeTtl)
     }
 
     private fun offerStatus(offer: Transfer): JSONObject {
-        val base = JSONObject().put("state", offer.state)
+        expireIfDue(offer)
+        // On the wire an expired offer is "failed", which senders of every version stop on.
+        val base = JSONObject().put("state", if (offer.state == "expired") "failed" else offer.state)
         if (offer.error.isNotEmpty()) base.put("error", offer.error)
         if (offer.state != "accepted" && offer.state != "completed") return base
         val have = JSONObject()
@@ -357,6 +378,8 @@ class Engine(private val context: Context) {
      */
     fun accept(id: String, typedCode: String, scanned: String? = null) {
         val offer = synchronized(lock) { incoming[id] }
+        if (offer != null) expireIfDue(offer)
+        if (offer?.state == "expired") throw IllegalStateException(offer.error)
         if (offer == null || offer.state != "awaiting-user") throw IllegalStateException("This share is no longer waiting for you.")
         val qr = scanned?.let { DeyliProtocol.parseQrPayload(it) ?: throw IllegalStateException("That is not a fileER QR code.") }
         if (qr != null && qr.first != offer.id.lowercase()) throw IllegalStateException("That QR code belongs to another share. Scan the one shown for this share.")
@@ -625,16 +648,17 @@ class Engine(private val context: Context) {
             val offer = client.request(transfer.peer.address, "POST", "/v1/offers", json = JSONObject().put("protocol", DeyliProtocol.VERSION).put("shareId", transfer.id)
                 .put("sender", JSONObject().put("id", identity.id).put("name", identity.name).put("emoji", identity.emoji)).put("files", fileList).put("commit", DeyliProtocol.commitment(secret))
                 .apply { if (transfer.kind == "text") put("kind", "text").put("text", transfer.text) }, expectFingerprint = fingerprint)
-            client.request(transfer.peer.address, "POST", "/v1/offers/${transfer.id}/reveal", json = JSONObject().put("secret", secret), expectFingerprint = fingerprint)
+            val revealed = client.request(transfer.peer.address, "POST", "/v1/offers/${transfer.id}/reveal", json = JSONObject().put("secret", secret), expectFingerprint = fingerprint)
             val nonce = offer.data.optString("nonce")
             transfer.code = DeyliProtocol.comparisonCode(secret, nonce, identity.fingerprint, fingerprint)
             transfer.qr = DeyliProtocol.qrPayload(transfer.id, DeyliProtocol.qrProof(secret, nonce, identity.fingerprint, fingerprint))
             setState(transfer, "awaiting-receiver")
+            val wait = DeyliProtocol.answerWait(if (revealed.data.has("codeTtl")) revealed.data.optLong("codeTtl", -1) else null)
             val started = now()
             var status = JSONObject()
             while (true) {
                 if (transfer.cancelled) return
-                if (now() - started > OFFER_TTL) throw IllegalStateException("The receiver did not answer within 10 minutes.")
+                if (now() - started > wait) throw IllegalStateException("The receiver did not answer in time.")
                 Thread.sleep(900)
                 status = client.request(transfer.peer.address, "GET", "/v1/offers/${transfer.id}", expectFingerprint = fingerprint).data
                 when (status.optString("state")) {
@@ -865,10 +889,15 @@ class Engine(private val context: Context) {
         scope.launch { if (portChanged) listen(); startDiscovery(); touch() }
     }
 
+    fun updateCodeTimeout(minutes: Int) {
+        require(minutes in DeyliProtocol.CODE_TIMEOUTS) { "Choose no timer, 2, 5 or 15 minutes for the code." }
+        settings.codeTimeout = minutes; touch()
+    }
+
     private fun tick() {
         synchronized(lock) {
             for (offer in incoming.values.toList()) {
-                if ((offer.state == "verifying" || offer.state == "awaiting-user") && now() - offer.createdAt > OFFER_TTL) { offer.state = "expired"; offer.error = "Not answered within 10 minutes."; offer.updatedAt = now(); scope.launch { addHistory(offer) } }
+                expireIfDue(offer)
                 if (offer.state !in setOf("verifying", "awaiting-user", "accepted") && now() - offer.updatedAt > 30 * 60 * 1000) incoming.remove(offer.id)
             }
             outgoing.values.removeAll { it.state in setOf("completed", "cancelled", "rejected") && now() - it.updatedAt > 30 * 60 * 1000 }
@@ -901,7 +930,7 @@ class Engine(private val context: Context) {
             version++
             Snapshot(
                 ready = true, id = identity.id, name = identity.name, emoji = identity.emoji, fingerprint = identity.fingerprint, addresses = localAddresses(),
-                port = settings.port, peer = peerState, peerError = peerError, retryAt = retryAt, scanning = scanning, discovery = settings.discovery, manual = settings.manual, devices = devices(),
+                port = settings.port, peer = peerState, peerError = peerError, retryAt = retryAt, scanning = scanning, discovery = settings.discovery, codeTimeout = settings.codeTimeout, manual = settings.manual, devices = devices(),
                 transfers = (incoming.values + outgoing.values).sortedByDescending { it.createdAt }.mapNotNull { view(it) },
                 history = history.toList(), paired = paired.values.toList(), freeBytes = null, version = version,
             )

@@ -43,6 +43,7 @@ final class Transfer: Identifiable {
     var text = ""
     var qr = ""          // sender: the QR payload shown next to the code
     var qrProof = ""     // receiver: what a scanned QR must contain
+    var codeExpiresAt: Date?   // receiver: when the code stops being accepted; nil = no timer
     // Receiver only
     var commit = ""
     var receiverSecret = ""
@@ -90,6 +91,11 @@ final class AppModel: ObservableObject {
     @Published var preferredPort: Int = UserDefaults.standard.object(forKey: "deyli-port") as? Int ?? 53317
     @Published var manualAddresses: [String] = UserDefaults.standard.stringArray(forKey: "deyli-manual") ?? []
     @Published var localNetworkExplained = UserDefaults.standard.bool(forKey: "deyli-network-explained")
+    /// Minutes a received share's code stays valid; 0 = no timer.
+    @Published var codeTimeout: Int = {
+        let saved = UserDefaults.standard.object(forKey: "deyli-code-timeout") as? Int
+        return saved.flatMap { DeyliProtocol.codeTimeouts.contains($0) ? $0 : nil } ?? DeyliProtocol.defaultCodeTimeout
+    }()
 
     private var nearby: [String: NearbyService] = [:]
     /// Device types learned from /v1/info for nearby devices whose mDNS record has none (older apps, stale caches). "?" = asked, unknown.
@@ -212,9 +218,7 @@ final class AppModel: ObservableObject {
     private func tick() {
         tickCount += 1
         if transfers.contains(where: { $0.isLive }) { bump() }
-        for transfer in transfers where ["verifying", "awaiting-user"].contains(transfer.state) && transfer.direction == "in" && Date().timeIntervalSince(transfer.createdAt) > 600 {
-            transfer.state = "expired"; transfer.error = "Not answered within 10 minutes."; addHistory(transfer)
-        }
+        for transfer in transfers where transfer.direction == "in" { expireIfDue(transfer) }
         if tickCount % 15 == 0, !manualAddresses.isEmpty { Task { await refreshManual() } }
         let active = transfers.contains { $0.isLive }
         UIApplication.shared.isIdleTimerDisabled = active
@@ -297,6 +301,10 @@ final class AppModel: ObservableObject {
         discoveryOn = discovery; preferredPort = port
         UserDefaults.standard.set(discovery, forKey: "deyli-discovery"); UserDefaults.standard.set(port, forKey: "deyli-port")
         if localNetworkExplained { startNetworking() }
+    }
+    func updateCodeTimeout(_ minutes: Int) {
+        guard DeyliProtocol.codeTimeouts.contains(minutes) else { return }
+        codeTimeout = minutes; UserDefaults.standard.set(minutes, forKey: "deyli-code-timeout")
     }
     func forget(_ id: String) { paired[id] = nil; Self.save(paired, "paired.json"); rebuildDevices() }
     func clearHistory() { history = []; Self.save(history, "history.json") }
@@ -388,7 +396,15 @@ final class AppModel: ObservableObject {
         return transfer
     }
 
-    fileprivate func receiveReveal(_ transfer: Transfer, _ body: [String: Any]) throws {
+    /// Expires an unanswered offer: before the code exists after 10 minutes, afterwards when the code's timer ends (if any).
+    private func expireIfDue(_ transfer: Transfer) {
+        if transfer.state == "verifying", Date().timeIntervalSince(transfer.createdAt) > 600 { transfer.error = "Not answered within 10 minutes." }
+        else if transfer.state == "awaiting-user", let due = transfer.codeExpiresAt, Date() >= due { transfer.error = "The code expired before it was entered. Send again to get a new one." }
+        else { return }
+        transfer.state = "expired"; addHistory(transfer)
+    }
+
+    fileprivate func receiveReveal(_ transfer: Transfer, _ body: [String: Any]) throws -> [String: Any] {
         guard transfer.state == "verifying" else { throw HTTPFail(status: 409, message: "This share is not waiting for verification.") }
         let secret = body["secret"] as? String ?? ""
         guard secret.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil, DeyliProtocol.commitment(secret) == transfer.commit else {
@@ -398,11 +414,16 @@ final class AppModel: ObservableObject {
         }
         transfer.code = DeyliProtocol.comparisonCode(senderSecret: secret, receiverSecret: transfer.receiverSecret, senderFingerprint: transfer.peer.fingerprint, receiverFingerprint: identity!.fingerprint)
         transfer.qrProof = DeyliProtocol.qrProof(senderSecret: secret, receiverSecret: transfer.receiverSecret, senderFingerprint: transfer.peer.fingerprint, receiverFingerprint: identity!.fingerprint)
+        // The code's timer starts now, with the setting as it is now. This device enforces it; the sender is only told.
+        transfer.codeExpiresAt = codeTimeout > 0 ? Date().addingTimeInterval(Double(codeTimeout * 60)) : nil
         transfer.state = "awaiting-user"; transfer.updatedAt = Date(); bump()
+        return ["ok": true, "codeTtl": codeTimeout * 60_000]
     }
 
     fileprivate func offerStatus(_ transfer: Transfer) -> [String: Any] {
-        var result: [String: Any] = ["state": transfer.state]
+        expireIfDue(transfer)
+        // On the wire an expired offer is "failed", which senders of every version stop on.
+        var result: [String: Any] = ["state": transfer.state == "expired" ? "failed" : transfer.state]
         if !transfer.error.isEmpty { result["error"] = transfer.error }
         if transfer.state == "accepted" || transfer.state == "completed" {
             result["token"] = transfer.token
@@ -438,6 +459,8 @@ final class AppModel: ObservableObject {
 
     /// `scanned` is the text of the QR code on the sender's screen; it replaces typing the code and is checked at full strength.
     func accept(_ transfer: Transfer, code: String, scanned: String? = nil) throws {
+        expireIfDue(transfer)
+        if transfer.state == "expired" { throw DeyliError.message(transfer.error) }
         guard transfer.state == "awaiting-user" else { throw DeyliError.message("This share is no longer waiting for you.") }
         var qr: (shareId: String, proof: String)?
         if let scanned {
@@ -636,7 +659,8 @@ final class AppModel: ObservableObject {
             var offer: [String: Any] = ["protocol": DeyliProtocol.version, "shareId": transfer.id, "sender": ["id": identity.id, "name": identity.name, "emoji": identity.emoji], "files": transfer.files.map { ["id": $0.id, "path": $0.path, "size": $0.size, "modified": $0.modified] }, "commit": DeyliProtocol.commitment(secret)]
             if transfer.kind == "text" { offer["kind"] = "text"; offer["text"] = transfer.text }
             let (answer, _) = try await client.request(transfer.peer.address, "POST", "/v1/offers", json: offer, expect: fingerprint)
-            _ = try await client.request(transfer.peer.address, "POST", "/v1/offers/\(transfer.id)/reveal", json: ["secret": secret], expect: fingerprint)
+            let (revealed, _) = try await client.request(transfer.peer.address, "POST", "/v1/offers/\(transfer.id)/reveal", json: ["secret": secret], expect: fingerprint)
+            let wait = DeyliProtocol.answerWait(codeTtl: (revealed["codeTtl"] as? NSNumber)?.doubleValue)
             transfer.code = DeyliProtocol.comparisonCode(senderSecret: secret, receiverSecret: answer["nonce"] as? String ?? "", senderFingerprint: identity.fingerprint, receiverFingerprint: fingerprint)
             transfer.qr = DeyliProtocol.qrPayload(shareId: transfer.id, proof: DeyliProtocol.qrProof(senderSecret: secret, receiverSecret: answer["nonce"] as? String ?? "", senderFingerprint: identity.fingerprint, receiverFingerprint: fingerprint))
             setOut(transfer, "awaiting-receiver")
@@ -644,7 +668,7 @@ final class AppModel: ObservableObject {
             var status: [String: Any] = [:]
             while true {
                 if transfer.cancelled { return }
-                if Date().timeIntervalSince(started) > 600 { throw DeyliError.message("The receiver did not answer within 10 minutes.") }
+                if Date().timeIntervalSince(started) > wait { throw DeyliError.message("The receiver did not answer in time.") }
                 try await Task.sleep(nanoseconds: 900_000_000)
                 status = try await client.request(transfer.peer.address, "GET", "/v1/offers/\(transfer.id)", expect: fingerprint).json
                 let state = status["state"] as? String ?? ""
@@ -758,7 +782,7 @@ extension AppModel: PeerRequestHandler {
             let transfer = try await incoming(parts[2], fp)
             let token = (request.headers["authorization"] ?? "").replacingOccurrences(of: "Bearer ", with: "")
             switch (request.method, parts.count, parts.count > 3 ? parts[3] : "") {
-            case ("POST", 4, "reveal"): let json = try await readJSON(body); try await receiveReveal(transfer, json); return .json(200, ["ok": true])
+            case ("POST", 4, "reveal"): let json = try await readJSON(body); return .json(200, try await receiveReveal(transfer, json))
             case ("GET", 3, _): return .json(200, await offerStatus(transfer))
             case ("POST", 4, "cancel"): await closeIncoming(transfer, state: "cancelled", error: "The sender cancelled."); return .json(200, [String: Any]())
             case ("PUT", 7, "files") where parts[5] == "chunks":

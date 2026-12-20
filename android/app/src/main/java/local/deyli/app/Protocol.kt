@@ -74,6 +74,20 @@ object DeyliProtocol {
     /** Characters (UTF-16 code units, like JavaScript's length) in one text message. */
     const val MAX_TEXT = 64 * 1024
 
+    /** Choices for how long a share's 4-digit code stays valid, in minutes. 0 = no timer. */
+    val CODE_TIMEOUTS = listOf(0, 2, 5, 15)
+    const val DEFAULT_CODE_TIMEOUT = 5
+
+    /**
+     * Milliseconds a sender waits for the receiver, from the `codeTtl` (ms) in its reveal answer: 0 = no timer, null = an older app.
+     * The extra 30 seconds let the receiver's own answer arrive first.
+     */
+    fun answerWait(codeTtl: Long?): Long = when {
+        codeTtl == null || codeTtl < 0 -> 10 * 60 * 1000L
+        codeTtl == 0L -> Long.MAX_VALUE
+        else -> minOf(codeTtl, CODE_TIMEOUTS.max() * 60_000L) + 30_000L
+    }
+
     fun chunkCount(size: Long): Int = ((size + CHUNK_SIZE - 1) / CHUNK_SIZE).toInt()
     fun chunkRange(size: Long, index: Int): LongRange { val start = index * CHUNK_SIZE; return start until minOf(size, start + CHUNK_SIZE) }
     fun chunkLength(size: Long, index: Int): Long { val start = index * CHUNK_SIZE; return maxOf(0L, minOf(size, start + CHUNK_SIZE) - start) }

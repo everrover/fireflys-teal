@@ -11,7 +11,7 @@ function Panel({ number, title, small, open, onToggle, children }) {
   return <section className={`panel settings-panel ${open ? 'open' : 'collapsed'}`}><div className="panel-head"><button type="button" className="panel-toggle" aria-expanded={open} aria-controls={bodyId} onClick={onToggle}><span className="panel-number">{number}</span><h2>{title}</h2>{small && <small>{small}</small>}<span className="panel-chevron" aria-hidden="true">⌄</span></button></div><div className="panel-body" id={bodyId} role="region" aria-label={title} hidden={!open}>{children}</div></section>;
 }
 
-const fromState = state => ({ name: state.me.name, emoji: state.me.emoji, destination: state.settings.destination, staging: state.settings.staging || '', peerPort: String(state.settings.peerPort), discovery: state.settings.discovery });
+const fromState = state => ({ name: state.me.name, emoji: state.me.emoji, destination: state.settings.destination, staging: state.settings.staging || '', peerPort: String(state.settings.peerPort), discovery: state.settings.discovery, codeTimeout: String(state.settings.codeTimeout) });
 
 export function Settings({ app }) {
   const { state } = app;
@@ -28,6 +28,7 @@ export function Settings({ app }) {
       if (draft.staging !== saved.staging) patch.staging = draft.staging;
       if (draft.peerPort !== saved.peerPort) patch.peerPort = Number(draft.peerPort);
       if (draft.discovery !== saved.discovery) patch.discovery = draft.discovery;
+      if (draft.codeTimeout !== saved.codeTimeout) patch.codeTimeout = Number(draft.codeTimeout);
       if (Object.keys(patch).length) await api('/api/settings', { method: 'PATCH', body: patch });
       await app.refresh(); app.notify('Settings saved.');
     } catch (failure) { setError(failure.message); } finally { setBusy(false); }
@@ -50,6 +51,9 @@ export function Settings({ app }) {
         <div className="field"><span className="field-label">Method</span>
           <label className="check-row"><input type="radio" name="verification" checked readOnly /> Comparison code (default) — the receiver types the 4 digits shown by the sender</label>
           <label className="check-row"><input type="checkbox" checked readOnly /> QR code — always offered too: the sender shows a QR code next to the 4 digits, and the receiver can scan it instead of typing (fileER on iPhone, iPad and Android, or this app on a computer with a camera)</label></div>
+        <div className="field"><label htmlFor="code-timeout">Code expires after</label>
+          <select id="code-timeout" {...field('codeTimeout')}><option value="0">No timer</option><option value="2">2 minutes</option><option value="5">5 minutes (default)</option><option value="15">15 minutes</option></select>
+          <small>Applies to shares you receive: if the code is not entered in time, the share stops and the sender has to send again. With no timer it waits until you accept or decline.</small></div>
         <small>Every share is confirmed on both devices, resumes included; there is no auto-accept. After you type a correct code, further shares from that device (same key) need only your OK for 5 minutes; then the code is asked again. A wrong code stops the share, warns both people and blocks retries from that device for 10 minutes after 3 failures.</small>
       </Panel>
       <Panel {...section('04')} title="Receiving and staging" small={state.settings.staging ? "DESTINATION + STAGING" : "DESTINATION"}>

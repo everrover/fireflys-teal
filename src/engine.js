@@ -9,13 +9,17 @@ import { constants as cryptoConstants, createHash, randomBytes, randomUUID, timi
 import { Bonjour } from 'bonjour-service';
 import { loadIdentity, saveIdentity } from './identity.js';
 import { createClient, splitAddress } from './peer-client.js';
-import { dataDir, defaultSettings, loadJson, saveJson } from './store.js';
+import { CODE_TIMEOUTS, dataDir, defaultSettings, loadJson, saveJson } from './store.js';
 import { CHUNK_SIZE, FEATURES, MAX_PARALLEL, MAX_TEXT, PROTOCOL_VERSION, SERVICE_TYPE, chunkCount, chunkRange, commitment, comparisonCode, newSecret, normalizeFingerprint, parseQrPayload, qrPayload, qrProof, randomName, safeSegments } from './protocol.js';
 
 const STAGING = '.deyli-staging';
 const OFFER_TTL = 10 * 60 * 1000, PARTIAL_TTL = 7 * 864e5, FAIL_WINDOW = 10 * 60 * 1000, FAIL_LIMIT = 3;
 // After the receiver types a correct code, further shares from the same device (same id and same TLS key) need no code for this long.
 const CODE_WINDOW = 5 * 60 * 1000;
+// How much longer than the receiver's code timer a sender keeps waiting, so the receiver's own answer arrives first.
+const CODE_GRACE = 30 * 1000;
+// How long a sender waits for the receiver, from the codeTtl (ms) in its reveal answer: 0 = no timer, absent = an older app.
+const answerWait = ttl => ttl === 0 ? Infinity : Number.isFinite(ttl) && ttl > 0 ? Math.min(ttl, Math.max(...CODE_TIMEOUTS) * 60000) + CODE_GRACE : OFFER_TTL;
 const MAX_FILES = 50000, MAX_JSON = 16 * 1024 * 1024;
 const now = () => Date.now();
 const sameDrive = (a, b) => { try { return fs.statSync(a).dev === fs.statSync(b).dev; } catch { return false; } };
@@ -42,6 +46,7 @@ export class Engine {
   constructor({ dir = dataDir(), settings = {}, retryAttempts = 6 } = {}) {
     this.dir = dir; this.retryAttempts = retryAttempts;
     this.settings = { ...defaultSettings(), ...loadJson(dir, 'settings.json', {}), ...settings };
+    if (!CODE_TIMEOUTS.includes(this.settings.codeTimeout)) this.settings.codeTimeout = defaultSettings().codeTimeout;
     this.paired = loadJson(this.dir, 'paired.json', {});
     this.history = loadJson(this.dir, 'history.json', []);
     this.discovered = new Map();
@@ -190,8 +195,19 @@ export class Engine {
     const inputs = { senderSecret: secret, receiverSecret: offer.receiverSecret, senderFingerprint: offer.senderFingerprint, receiverFingerprint: this.identity.fingerprint };
     offer.code = comparisonCode(inputs); offer.qrProof = qrProof(inputs);
     offer.codeWaivedUntil = this.codeWaivedUntil(offer);
+    // The code's timer starts now, with the setting as it is now. This device enforces it; the sender is only told.
+    const codeTtl = this.settings.codeTimeout * 60000;
+    offer.codeExpiresAt = codeTtl ? now() + codeTtl : 0;
     offer.state = 'awaiting-user'; offer.updatedAt = now(); this.touch();
-    return { ok: true, codeNeeded: !offer.codeWaivedUntil };
+    return { ok: true, codeNeeded: !offer.codeWaivedUntil, codeTtl };
+  }
+
+  // Expires an unanswered offer: before the code exists after 10 minutes, afterwards when the code's timer ends (if any).
+  expireIfDue(offer) {
+    const due = offer.state === 'verifying' ? now() - offer.createdAt > OFFER_TTL : offer.state === 'awaiting-user' && offer.codeExpiresAt > 0 && now() >= offer.codeExpiresAt;
+    if (!due) return;
+    offer.error = offer.state === 'verifying' ? 'Not answered within 10 minutes.' : offer.codeWaivedUntil ? 'The share was not accepted in time. Send it again.' : 'The code expired before it was entered. Send again to get a new one.';
+    offer.state = 'expired'; offer.updatedAt = now(); this.toHistory(offer); this.touch();
   }
 
   // The 5-minute window counts from the last typed code; shares accepted without a code do not extend it.
@@ -202,7 +218,9 @@ export class Engine {
   }
 
   offerStatus(offer) {
-    const base = { state: offer.state, error: offer.error || undefined };
+    this.expireIfDue(offer);
+    // On the wire an expired offer is "failed", which senders of every version stop on.
+    const base = { state: offer.state === 'expired' ? 'failed' : offer.state, error: offer.error || undefined };
     if (offer.state !== 'accepted' && offer.state !== 'completed') return base;
     return { ...base, token: offer.token, have: Object.fromEntries(offer.files.map(file => [file.id, file.state === 'done' ? 'done' : [...file.chunks]])) };
   }
@@ -245,6 +263,8 @@ export class Engine {
   // `scanned` is the text of a QR code from the sender's screen; it replaces typing the code and is checked at full strength.
   async acceptOffer(id, typedCode, scanned) {
     const offer = this.incoming.get(id);
+    if (offer) this.expireIfDue(offer);
+    if (offer?.state === 'expired') throw new Error(offer.error);
     if (!offer || offer.state !== 'awaiting-user') throw new Error('This share is no longer waiting for you.');
     const qr = scanned ? parseQrPayload(scanned) : null;
     if (scanned && !qr) throw new Error('That is not a fileER QR code.');
@@ -433,9 +453,10 @@ export class Engine {
       const code = comparisonCode(inputs), qr = qrPayload(transfer.id, qrProof(inputs));
       this.setOut(transfer, { state: 'awaiting-receiver', code, qr, codeNeeded: revealed.data?.codeNeeded !== false });
       let status;
+      const wait = answerWait(revealed.data?.codeTtl);
       for (const started = now(); ;) {
         if (transfer.cancelled) return;
-        if (now() - started > OFFER_TTL) throw new Error('The receiver did not answer within 10 minutes.');
+        if (now() - started > wait) throw new Error('The receiver did not answer in time.');
         await sleep(900);
         status = (await request(transfer.device.address, 'GET', `/v1/offers/${transfer.id}`, expect)).data;
         if (status.state === 'accepted') break;
@@ -600,6 +621,7 @@ export class Engine {
     if (patch.discovery !== undefined) next.discovery = Boolean(patch.discovery);
     if (patch.peerPort !== undefined) { const port = Number(patch.peerPort); if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Port must be between 1024 and 65535.'); next.peerPort = port; }
     if (patch.manualDevices !== undefined) next.manualDevices = patch.manualDevices;
+    if (patch.codeTimeout !== undefined) { if (!CODE_TIMEOUTS.includes(patch.codeTimeout)) throw new Error('Choose no timer, 2, 5 or 15 minutes for the code.'); next.codeTimeout = patch.codeTimeout; }
     this.settings = next; saveJson(this.dir, 'settings.json', next); this.touch();
     if (next.peerPort !== before.peerPort) void this.listen().then(() => this.startDiscovery());
     else if (next.discovery !== before.discovery) this.startDiscovery();
@@ -613,7 +635,7 @@ export class Engine {
 
   tick() {
     for (const offer of this.incoming.values()) {
-      if (['verifying', 'awaiting-user'].includes(offer.state) && now() - offer.createdAt > OFFER_TTL) { offer.state = 'expired'; offer.error = 'Not answered within 10 minutes.'; this.toHistory(offer); this.touch(); }
+      this.expireIfDue(offer);
       if (!['verifying', 'awaiting-user', 'accepted'].includes(offer.state) && now() - offer.updatedAt > 30 * 60 * 1000) this.incoming.delete(offer.id);
     }
     for (const transfer of this.outgoing.values()) if (['completed', 'cancelled', 'rejected'].includes(transfer.state) && now() - transfer.updatedAt > 30 * 60 * 1000) this.outgoing.delete(transfer.id);

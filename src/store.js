@@ -15,6 +15,9 @@ export function saveJson(dir, name, value) {
   fs.renameSync(temp, file);
 }
 
+/** Choices for how long a share's 4-digit code stays valid, in minutes. 0 = no timer. */
+export const CODE_TIMEOUTS = [0, 2, 5, 15];
+
 export const defaultSettings = () => ({
   destination: process.env.DEYLI_DESTINATION || path.join(os.homedir(), 'Downloads', 'fileER'),
   discovery: process.env.DEYLI_DISCOVERY !== '0',
@@ -22,6 +25,7 @@ export const defaultSettings = () => ({
   // Folder for partial files while receiving; '' = inside the destination. fileER always works in its own .deyli-staging subfolder.
   staging: process.env.DEYLI_STAGING || '',
   verification: 'code',
+  codeTimeout: 5,
   guests: false,
   manualDevices: [],
 });

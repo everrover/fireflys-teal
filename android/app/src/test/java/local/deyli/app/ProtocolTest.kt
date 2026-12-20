@@ -60,6 +60,15 @@ class ProtocolTest {
         }
     }
 
+    @Test fun senderWaitFollowsTheReceiversCodeTimer() {
+        assertEquals(600_000L, DeyliProtocol.answerWait(null)) // older receiver
+        assertEquals(Long.MAX_VALUE, DeyliProtocol.answerWait(0)) // no timer
+        assertEquals(150_000L, DeyliProtocol.answerWait(120_000))
+        assertEquals(930_000L, DeyliProtocol.answerWait(900_000))
+        assertEquals(930_000L, DeyliProtocol.answerWait(Long.MAX_VALUE)) // capped at the longest choice
+        assertEquals(600_000L, DeyliProtocol.answerWait(-1))
+    }
+
     @Test fun platformsAreNormalised() {
         assertEquals("windows", DeyliProtocol.normalizePlatform("win32"))
         assertEquals("macos", DeyliProtocol.normalizePlatform("darwin"))

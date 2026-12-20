@@ -46,6 +46,8 @@ Existing files are never overwritten: a second `photo.jpg` is saved as `photo (1
 
 **Why the code?** It proves both screens are connected to each other and nobody is in between. If the number on your screen and the sender's screen ever differ, decline the share. A wrong code stops the share on both devices.
 
+**Code timer:** the code has to be entered within 5 minutes, otherwise the share stops and the sender sends again to get a new code. The receiver can change this under **Settings › Verification**: no timer, 2, 5 or 15 minutes. No countdown is shown.
+
 **Sending several times in a row:** after you type a correct code on the desktop app, more shares from the same device need only **Accept** for the next 5 minutes. After that the code is asked again.
 
 ## 5. Send a message
